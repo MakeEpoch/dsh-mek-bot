@@ -27,7 +27,7 @@ export function TeamHeader({ team, views }) {
   const shown = team.hooks.useShown(value => value)
   const roster = team.hooks.useRoster(value => value)
   const ui = team.hooks.useUi(value => value)
-  const selected = roster.byId[shown]?.id ?? shown
+  const selected = roster.byId[shown]?.id ?? roster.roomsById[shown]?.id ?? shown
   const keep = entry => isMainOf(roster, entry.id) || entry.pinned === true || entry.id === selected || currentPart(entry) === shown
   const others = entry => !isMainOf(roster, entry.id)
   const hidden = [...roster.bots, ...roster.rooms].filter(entry => !keep(entry))
@@ -67,7 +67,7 @@ export function TeamHeader({ team, views }) {
   }
   const directoryRow = (entry, row) => <div key={entry.item.id} className="mek-directory-row">{row}{entry.kind !== 'agent' && <button type="button" className="bt-round mek-favorite" aria-label={t(entry.item.pinned ? 'Unfavorite {name}' : 'Favorite {name}', { name: entry.item.name })} title={t(entry.item.pinned ? 'Remove favorite' : 'Add favorite')} aria-pressed={entry.item.pinned === true} disabled={busy !== null || Boolean(roster.readOnly)} onClick={() => void favorite(entry.item)}><StarLineIcon /></button>}</div>
   return <header className="mek-team-header" data-compact={compact || undefined}>
-    <nav ref={list} className="mek-team-center" aria-label={t('Bot list')}><TeamSidebar {...views} actions={actions} includeEntry={keep} wide navigation /></nav>
+    <nav ref={list} className="mek-team-center" aria-label={t('Bot list')}><TeamSidebar {...views} actions={actions} includeEntry={keep} selectedId={selected} wide navigation /></nav>
     <div ref={more} className="mek-team-tools">
       {!compact && <>
         <button ref={botsTrigger} type="button" className="bt-round" aria-label={t('Bot list')} title={t('Bot list')} aria-expanded={open === 'bots'} aria-haspopup="dialog" onClick={() => setOpen(value => value === 'bots' ? null : 'bots')}><PeopleIcon />{hiddenNews && <span className="mek-tab-dot" aria-hidden="true" />}</button>
@@ -77,7 +77,7 @@ export function TeamHeader({ team, views }) {
       <button ref={trigger} type="button" className="bt-round" aria-label={t('More')} title={t('More')} aria-expanded={open === 'more'} aria-haspopup="menu" onClick={() => setOpen(value => value === 'more' ? null : 'more')}><DotsIcon />{compact && (hiddenNews || team.actions.taskUnread?.(shown)) && <span className="mek-tab-dot" aria-hidden="true" />}</button>
       {directory && <div className="bt-menu mek-bot-directory" role="dialog" aria-label={t('Bot list')} data-leaving={directoryLeaving ? '' : undefined} inert={directoryLeaving ? '' : undefined} onBlur={event => { if (event.relatedTarget && !more.current?.contains(event.relatedTarget)) setOpen(null) }}>
         <div className="mek-directory-heading">{t('Bot list')}</div>
-        <TeamSidebar {...views} actions={choose} includeEntry={others} wrapEntry={directoryRow} showHidden wide navigation />
+        <TeamSidebar {...views} actions={choose} includeEntry={others} wrapEntry={directoryRow} selectedId={selected} showHidden wide navigation />
         {hidden.length === 0 && roster.bots.length + roster.rooms.length <= (roster.mainBotIds?.length ?? 1) && <p className="bt-hint">{t('No other conversations.')}</p>}
         {failure && <p className="bt-error" role="alert">{failure}</p>}
       </div>}
