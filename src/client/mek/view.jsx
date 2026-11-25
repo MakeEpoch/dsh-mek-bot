@@ -49,8 +49,8 @@ import { mountScene, sceneRoot, scopeCss } from './dom.js'
 
 const STYLES = TASK_PROGRESS_CSS + TURN_ERROR_CSS + SHELL_CSS + CONVERSATION_CSS + SIDEBAR_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS + MODEL_CSS + FOLDER_CSS + AVATAR_LIBRARY_CSS + PROVIDERS_CSS + SECRET_CSS + USAGE_CSS + FEEDBACK_CSS + ABOUT_CSS + MEMBER_CSS + USER_MESSAGE_CSS + BROWSER_CSS + WIDGET_CSS + HANDOFF_CSS + SIDE_CSS + appCss
 
-function TeamView({ ctx, requests, useSessionStatus, nativeTasks, viewport }) {
-  const team = useMemo(() => { const value = createTeam(); value.taskInbox = createTaskInbox(); value.actions.schedules = undefined; value.actions.composeGoal = undefined; attachAgentActions(value, ctx); return value }, [ctx])
+function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }) {
+  const team = useMemo(() => { const value = createTeam(teamState); value.taskInbox = createTaskInbox(); value.actions.schedules = undefined; value.actions.composeGoal = undefined; attachAgentActions(value, ctx); return value }, [ctx, teamState])
   useSyncExternalStore(team.taskInbox.subscribe, team.taskInbox.getSnapshot)
   useEffect(() => {
     const stopWatching = watchDeletedSubjects(team)
@@ -112,12 +112,17 @@ function TeamView({ ctx, requests, useSessionStatus, nativeTasks, viewport }) {
     show(); return requests.subscribe(show)
   }, [team, requests])
   const OverviewPage = useMemo(() => function OverviewPage() { return <TeamOverview team={team} ctx={ctx} embedded /> }, [team, ctx])
+  const hostSessions = useSyncExternalStore(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot)
+  const ownSessions = useSyncExternalStore(team.sessions.subscribe, team.sessions.getSnapshot)
+  const sessionList = useMemo(() => {
+    const byId = Object.fromEntries(Object.entries(hostSessions.byId).map(([id, row]) => [id, { ...row, retainedBy: {} }]))
+    for (const [id, row] of Object.entries(ownSessions.byId)) byId[id] = { ...byId[id], retainedBy: {}, ...row }
+    return { ...ownSessions, byId }
+  }, [hostSessions, ownSessions])
   const views = { ...hooks, actions, TeamOverview: OverviewPage,
     useFrame: selector => selector({ viewport, sidebarWidth: 0, collapsedWidth: 0 }),
-    useSessions: selector => {
-    const host = useSyncExternalStore(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot)
-    return hooks.useSessions(own => selector({ ...own, byId: Object.fromEntries([...new Set([...Object.keys(host.byId), ...Object.keys(own.byId)])].map(id => [id, { ...host.byId[id], retainedBy: {}, ...own.byId[id] }])) }))
-  } }
+    useSessions: selector => selector(sessionList),
+  }
   const themed = themeCss(allThemes()[prefs?.theme] ?? allThemes().deepseek, prefs?.accent)
   return <>
     <style>{scopeCss(themed)}</style>
@@ -131,7 +136,7 @@ function TeamView({ ctx, requests, useSessionStatus, nativeTasks, viewport }) {
   </>
 }
 
-export function NativeBot({ ctx, requests, useSessionStatus, nativeTasks }) {
+export function NativeBot({ ctx, requests, teamState, useSessionStatus, nativeTasks }) {
   const root = useRef(null)
   const [ready, setReady] = useState(false)
   const [viewport, setViewport] = useState(0)
@@ -150,6 +155,6 @@ export function NativeBot({ ctx, requests, useSessionStatus, nativeTasks }) {
   }, [])
   return <div ref={root} className="mek-bot-scene" style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, position: 'relative', contain: 'layout paint', isolation: 'isolate', overflow: 'hidden' }}>
     <style>{scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)}</style>
-    {ready && <TeamView ctx={ctx} requests={requests} useSessionStatus={useSessionStatus} nativeTasks={nativeTasks} viewport={viewport} />}
+    {ready && <TeamView ctx={ctx} requests={requests} teamState={teamState} useSessionStatus={useSessionStatus} nativeTasks={nativeTasks} viewport={viewport} />}
   </div>
 }

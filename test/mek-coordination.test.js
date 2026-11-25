@@ -1803,3 +1803,29 @@ test('a member that already started is not failed when the group session later e
   assert.equal(h.agentOf('a').calls.length, before)
   assert.equal(task(h).status, 'running')
 })
+
+test('browser state carries a task summary and expands it through the detail endpoint', async t => {
+  const h = await host(t)
+  const evidence = 'Detailed evidence. '.repeat(100)
+  h.rt.state.mekTasks = {
+    version: 1,
+    roots: { task: { id: 'task', owner: 'a', title: 'Verify summary', status: 'completed', createdAt: 1, updatedAt: 2 } },
+    works: { work: { id: 'work', rootId: 'task', from: 'a', to: 'b', status: 'completed', fromRoom: 'group', report: { evidence } } },
+    decisions: {},
+    outbox: {},
+  }
+  const first = (await h.call('state', { taskSummary: true })).value
+  const summary = first.tasks[0]
+  assert.equal(summary.title, 'Verify summary')
+  assert.deepEqual(summary.roomIds, ['group'])
+  assert.equal(typeof summary.inboxFingerprint, 'string')
+  assert.equal(summary.work, undefined)
+  const legacy = (await h.call('state')).value.tasks[0]
+  const full = (await h.call('mek-task-detail', { taskId: summary.id })).value
+  assert.deepEqual(full, legacy)
+  assert.equal(full.work[0].report.evidence, evidence)
+  const unchanged = (await h.call('state', { taskSummary: true, since: first.revision, models: first.modelsKey, live: first.liveKey })).value
+  assert.equal(unchanged.unchanged, true)
+  assert.equal(unchanged.tasks, undefined)
+  assert.equal((await h.call('mek-task-detail', { taskId: 'unknown' })).error.code, 'bot/not-found')
+})

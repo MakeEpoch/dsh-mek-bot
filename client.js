@@ -841,6 +841,7 @@ var ZH = {
   "Loading earlier messages…": "正在加载更早的消息…",
   "Couldn’t load earlier messages · Retry": "更早的消息没加载出来 · 重试",
   "Load earlier": "加载更早的消息",
+  "Find earlier messages": "查找更早的消息",
   "1 image": "1 张图片",
   "{count} images": "{count} 张图片",
   "Replies from": "群聊回复：",
@@ -1775,6 +1776,11 @@ function mentionSpans(text5, bots, { references = [] } = {}) {
   return spans;
 }
 
+// src/shared/message-text.js
+var contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => block.text).join("\n");
+var HEADER = /^\[(Message from|Reply from|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
+var stripHeader = (text5) => text5.replace(HEADER, "");
+
 // src/client/text.js
 var MENTION_ORIGIN = "https://bots.local/";
 function linkMentions(text5, bots, selfId) {
@@ -1828,8 +1834,6 @@ function elapsedLabel(ms) {
   const hours = Math.floor(total / 3600);
   return `${hours > 0 ? `${hours}h ` : ""}${total >= 60 ? `${Math.floor(total / 60) % 60}m ` : ""}${total % 60}s`;
 }
-var contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => block.text).join("\n");
-var HEADER = /^\[(Message from|Reply from|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
 var currentPart = (bot) => bot.sessionId ?? bot.id;
 function reminderPrompts(text5) {
   const one = /^reminder_prompt_json: (.*)$/m.exec(text5);
@@ -1841,7 +1845,6 @@ function reminderPrompts(text5) {
     return [];
   }
 }
-var stripHeader = (text5) => text5.replace(HEADER, "");
 function latestMemoryChange(news, ids) {
   const at = (id) => news?.[id]?.seen ? news[id].at ?? 0 : 0;
   return ids.reduce((best, id) => at(id) > at(best) ? id : best, ids[0] ?? null);
@@ -9561,9 +9564,6 @@ function openFeed2(onEvent) {
 
 // src/client/bot-view/team.js
 var import_react23 = require("react");
-var CATCH_UP_MS = 15e3;
-var READ_AGAIN = /* @__PURE__ */ new Set(["hello", "revision", "live"]);
-var NO_WORK = { bots: {}, approvals: [] };
 function useSelect(source, selector) {
   const kept = (0, import_react23.useRef)(null);
   const read2 = () => {
@@ -9590,20 +9590,13 @@ function createBus() {
     }
   };
 }
-var setChanged = (source, value) => {
-  if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value);
-};
-function createTeam() {
+function createTeam({ roster, activity, work, memoryNews, refresh, error }) {
   migrateStorage();
   const unreadStore = sharedMap(STORAGE.unread);
   const reactionStore = sharedMap(STORAGE.reactions);
   const seenStore = sharedMap(STORAGE.seen);
   let seenAt = seenStore.read();
-  const roster = createSource(EMPTY_ROSTER);
   const ui2 = createSource({ details: null, view: "details", renaming: false, tab: null, newChat: null, exchange: null, menu: null, voice: null, palette: null, quote: null, settings: null, memory: null, toast: null, signIn: null, renameAgent: null, unread: unreadStore.read(), reactions: reactionStore.read(), visits: {} });
-  const activity = createSource({});
-  const work = createSource(NO_WORK);
-  const memoryNews = createSource({});
   const live = createSource({});
   const cards = createSource({});
   const turnClock = createSource({});
@@ -9633,17 +9626,6 @@ function createTeam() {
     editRow(id, (row) => ({ ...row, retainedBy: { mainView: 1 } }));
     setStatus(id, { completionUnread: false });
   };
-  let newsKey;
-  const noteNews = (next) => {
-    const key = JSON.stringify(next);
-    if (key === newsKey) return;
-    const opening = newsKey === void 0;
-    newsKey = key;
-    memoryNews.set((state) => Object.fromEntries(Object.entries(next).map(([id, entry]) => [
-      id,
-      state[id]?.at === entry.at ? state[id] : { ...entry, seen: opening ? 0 : Date.now() }
-    ])));
-  };
   const seenKey = (id) => roster.getSnapshot().byId?.[id]?.id ?? id;
   const leaveVisits = (ids) => {
     seenAt = seenStore.update((seen) => noteLeft(seen, ids.map(seenKey), Date.now()), seenAt);
@@ -9652,28 +9634,8 @@ function createTeam() {
     const unread = unreadStore.update((marks) => setUnread(marks, id, value), ui2.getSnapshot().unread);
     ui2.set((state) => JSON.stringify(state.unread) === JSON.stringify(unread) ? state : { ...state, unread });
   };
-  let pulls = 0;
-  let applied = 0;
-  const pull = async () => {
-    const order = ++pulls;
-    const known = roster.getSnapshot();
-    const value = await call("state", { since: known.revision, models: known.modelsKey ?? "", locale: language() });
-    if (order < applied) return;
-    applied = order;
-    setChanged(activity, value.activity ?? {});
-    setChanged(work, value.work ?? NO_WORK);
-    noteNews(value.memoryNews ?? {});
-    const current = roster.getSnapshot();
-    const changed = {};
-    if (value.connectors !== void 0 && JSON.stringify(value.connectors) !== JSON.stringify(current.connectors ?? [])) changed.connectors = value.connectors;
-    if (value.capabilityStatuses !== void 0 && JSON.stringify(value.capabilityStatuses) !== JSON.stringify(current.capabilityStatuses ?? {})) changed.capabilityStatuses = value.capabilityStatuses;
-    if (Object.keys(changed).length > 0 && current.ready) roster.set({ ...current, ...changed });
-    if (value.unchanged || value.revision === current.revision && value.modelsKey === current.modelsKey) return;
-    if (Object.keys(seenAt).length === 0) leaveVisits([...value.bots, ...value.rooms].map((entry) => entry.id));
-    roster.set(indexRoster(value));
-  };
   const after = (promise) => promise.then(async (value) => {
-    await pull().catch(() => {
+    await refresh().catch(() => {
     });
     return value;
   });
@@ -9738,8 +9700,6 @@ function createTeam() {
       actions.noteLive(part, "tool", doing?.tool ? { label: workPhrase(doing), state: toolState(doing.tool) } : null);
     }
   };
-  roster.subscribe(followWork);
-  work.subscribe(followWork);
   const onFeed = (event, data) => {
     if (event === "message" && data?.sessionId && data.item) {
       const { sessionId, item } = data;
@@ -9757,26 +9717,28 @@ function createTeam() {
     chat.emit(event, data);
   };
   const start = () => {
-    let stopped = false;
-    const read2 = () => {
-      void pull().catch((error) => {
-        if (stopped) return;
-        console.warn("[ds-bot] state", error);
-        if (!roster.getSnapshot().ready) actions.reportError(error, "state");
-      });
+    const baseline = () => {
+      const value = roster.getSnapshot();
+      if (value.ready && Object.keys(seenAt).length === 0) leaveVisits([...value.bots, ...value.rooms].map((entry) => entry.id));
+      followWork();
     };
-    read2();
-    const closeFeed = openFeed2((event, data) => {
-      if (READ_AGAIN.has(event)) read2();
-      onFeed(event, data);
-    });
-    const timer = setInterval(read2, CATCH_UP_MS);
+    const report = () => {
+      const failure = error.getSnapshot();
+      if (failure && !roster.getSnapshot().ready) actions.reportError(failure, "state");
+    };
+    const stopRoster = roster.subscribe(baseline);
+    const stopWork = work.subscribe(followWork);
+    const stopError = error.subscribe(report);
+    baseline();
+    report();
+    const closeFeed = openFeed2(onFeed);
     const onPageHide = () => leaveVisits(Object.keys(ui2.getSnapshot().visits ?? {}));
     scopedWindow.addEventListener("pagehide", onPageHide);
     return () => {
-      stopped = true;
+      stopRoster();
+      stopWork();
+      stopError();
       closeFeed();
-      clearInterval(timer);
       scopedWindow.removeEventListener("pagehide", onPageHide);
     };
   };
@@ -9801,7 +9763,7 @@ function createTeam() {
     useShown: use(shown)
   };
   const sessionHook = (sessionId) => (selector) => useSelect(sent, (state) => selector({ pendingSubmissions: state[sessionId] ?? [] }));
-  return { actions, hooks, sessionHook, chat, start, refresh: pull, roster, ui: ui2, shown, work };
+  return { actions, hooks, sessionHook, chat, start, refresh, roster, ui: ui2, shown, work, sessions };
 }
 
 // src/client/enter-steer.js
@@ -12140,10 +12102,10 @@ function AvatarLibraryPanel({ actions, onPick }) {
   const [error, setError] = (0, import_react33.useState)("");
   const [report, setReport] = (0, import_react33.useState)(null);
   const fileRef = (0, import_react33.useRef)(null);
-  const load = (0, import_react33.useCallback)(async (from = 0, append = false) => {
+  const load = (0, import_react33.useCallback)(async (from = 0, append2 = false) => {
     try {
       const page = await loadLibrary(actions, { offset: from });
-      setItems((previous) => append ? [...previous ?? [], ...page.items] : page.items);
+      setItems((previous) => append2 ? [...previous ?? [], ...page.items] : page.items);
       setTotal(page.total);
       setOffset(page.next);
     } catch (failure) {
@@ -18594,10 +18556,10 @@ function drawerMenuKeys({ bot, room: room2, canBrowse, canTerminal, canFiles }) 
 
 // src/client/member-status.js
 var import_react51 = require("react");
-var NO_WORK2 = { bots: {}, rooms: {}, approvals: [] };
+var NO_WORK = { bots: {}, rooms: {}, approvals: [] };
 var FACES_MAX2 = 3;
 var DOCK_EXIT_MS = 160;
-function memberWork(room2, work = NO_WORK2) {
+function memberWork(room2, work = NO_WORK) {
   const here = work.rooms?.[room2.id] ?? [];
   return room2.members.map((id) => {
     const approvals = (work.approvals ?? []).filter((entry) => entry.botId === id);
@@ -18760,7 +18722,7 @@ function MemberApprovals({ entry, bot, actions }) {
   return (0, import_react51.createElement)("div", { className: "bt-member-cards" }, entry.approvals.map((approval) => (0, import_react51.createElement)(ApprovalCard, { key: approval.id, approval, bot, actions })));
 }
 function useMemberWork(room2, useWork) {
-  const work = useWork?.((value) => value) ?? NO_WORK2;
+  const work = useWork?.((value) => value) ?? NO_WORK;
   return { entries: room2 ? memberWork(room2, work) : [] };
 }
 var MEMBER_CSS = `
@@ -22077,39 +22039,10 @@ function Artifacts({ values = [], sessionId, ctx }) {
 }
 var ARTIFACT_CSS = `.mek-artifact{border:1px solid var(--bt-line);border-radius:12px;padding:8px 12px;margin:8px 0;background:var(--bt-card)}.mek-artifact-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mek-artifact-line>span{flex:1;min-width:100px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bt-ink-2)}.mek-artifact button,.mek-artifact a{min-height:28px;padding:4px 8px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-main);color:var(--bt-ink);cursor:pointer}.mek-artifact-preview pre{font:12px/18px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}.mek-artifact p{font-size:12px;color:var(--bt-ink-2)}.mek-artifact [role=alert]{color:var(--bt-danger)}`;
 
-// src/client/mek/task-views.js
-var ended = (status) => ["completed", "cancelled", "archived", "ended"].includes(status);
-var isEnded = (record) => ended(record.status ?? record.state);
-function taskBucket({ record, related = [] }) {
-  if (isEnded(record)) return "ended";
-  if (record.status === "running" && related.length) {
-    if (related.every(isEnded) || related.some((item) => !isEnded(item) && !["running", "queued"].includes(item.status))) return "attention";
-  }
-  return ["running", "queued"].includes(record.status) ? "running" : "attention";
-}
-function conversationTasks(roster, sessionId) {
-  const room2 = roster.roomsById[sessionId], botId = roster.byId[sessionId]?.id ?? sessionId;
-  const target = room2?.id ?? botId;
-  const todos = (roster.todos ?? []).filter((task) => task.roomId === target || task.botId === botId || !room2 && task.worker === botId);
-  const roots = todos.filter((task) => !task.parentId || !todos.some((root) => root.id === task.rootId));
-  const plans = roots.filter((task) => !task.startRequested);
-  const active = roots.filter((task) => task.startRequested);
-  const planned = new Set((roster.todos ?? []).map((task) => task.executionId).filter(Boolean));
-  const sessions = new Set(room2 ? [room2.id, sessionId, room2.sessionId, ...Object.values(room2.sessions ?? {}), ...room2.parts ?? []].filter(Boolean) : []);
-  const legacy = (roster.tasks ?? []).filter((task) => !planned.has(task.id) && (room2 ? sessions.has(task.originSessionId) || task.work?.some((work) => work.fromRoom === room2.id || work.room === room2.id) : task.owner === botId));
-  const rules = (roster.todoSchedules?.rules ?? []).filter((rule) => rule.target === target);
-  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: todos.filter((child) => child.rootId === record.id && child.id !== record.id) });
-  const priority = (item) => /review|needs_|blocked|failed|unknown|waiting_approval/.test([item.record, ...item.related].map((r) => r.status).join(" ")) ? 0 : /running|queued/.test(item.record.status ?? "") ? 1 : 2;
-  const sort = (a, b) => Number(isEnded(a.record)) - Number(isEnded(b.record)) || priority(a) - priority(b) || (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0) || a.record.id.localeCompare(b.record.id);
-  return {
-    target,
-    todos,
-    plans: [...plans.map((task) => entry("todo", task, "todos")), ...rules.map((rule) => entry("schedule", rule, "todos"))].sort(sort),
-    tasks: [...active.map((task) => entry("todo", task, "tasks")), ...legacy.map((task) => entry("legacy", task, "tasks"))].sort(sort)
-  };
-}
+// src/shared/task-fingerprint.js
 function taskFingerprint(entry) {
   const r = entry.record;
+  if (entry.kind === "legacy" && r.inboxFingerprint !== void 0) return r.inboxFingerprint;
   const status = (value) => ["queued", "running"].includes(value) ? "active" : value;
   const shape = entry.kind === "schedule" ? [r.title, r.instruction, r.action, r.when, r.enabled, r.state] : [
     r.title ?? r.summary,
@@ -22128,6 +22061,70 @@ function taskFingerprint(entry) {
   let hash = 2166136261;
   for (const c of JSON.stringify(shape)) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
   return (hash >>> 0).toString(36);
+}
+
+// src/client/mek/task-views.js
+var ended = (status) => ["completed", "cancelled", "archived", "ended"].includes(status);
+var isEnded = (record) => ended(record.status ?? record.state);
+function taskBucket({ record, related = [] }) {
+  if (isEnded(record)) return "ended";
+  if (record.status === "running" && related.length) {
+    if (related.every(isEnded) || related.some((item) => !isEnded(item) && !["running", "queued"].includes(item.status))) return "attention";
+  }
+  return ["running", "queued"].includes(record.status) ? "running" : "attention";
+}
+function append(map, key, value) {
+  if (key === void 0 || key === null) return;
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(value);
+}
+function indexTaskInputs(roster) {
+  const todos = /* @__PURE__ */ new Map(), legacy = /* @__PURE__ */ new Map(), rules = /* @__PURE__ */ new Map(), groupBySession = /* @__PURE__ */ new Map();
+  const planned = /* @__PURE__ */ new Set();
+  for (const room2 of roster.rooms) {
+    for (const id of [room2.id, room2.sessionId, ...room2.ownParts ?? [], ...Object.values(room2.sessions ?? {}), ...room2.parts ?? []]) {
+      if (id) groupBySession.set(id, room2.id);
+    }
+  }
+  for (const task of roster.todos ?? []) {
+    if (task.executionId) planned.add(task.executionId);
+    const worker = roster.roomsById[task.worker] ? void 0 : task.worker;
+    for (const target of /* @__PURE__ */ new Set([task.roomId, task.botId, worker])) append(todos, target, task);
+  }
+  for (const task of roster.tasks ?? []) {
+    if (planned.has(task.id)) continue;
+    const targets = /* @__PURE__ */ new Set([task.owner, groupBySession.get(task.originSessionId), ...task.roomIds ?? []]);
+    for (const work of task.work ?? []) {
+      targets.add(work.fromRoom);
+      targets.add(work.room);
+    }
+    for (const target of targets) append(legacy, target, task);
+  }
+  for (const rule of roster.todoSchedules?.rules ?? []) append(rules, rule.target, rule);
+  return { todos, legacy, rules };
+}
+function conversationTasks(roster, sessionId, inputs = indexTaskInputs(roster)) {
+  const room2 = roster.roomsById[sessionId];
+  const target = room2?.id ?? roster.byId[sessionId]?.id ?? sessionId;
+  const todos = inputs.todos.get(target) ?? [];
+  const ids = new Set(todos.map((task) => task.id));
+  const byRoot = /* @__PURE__ */ new Map();
+  for (const task of todos) if (task.rootId !== task.id) append(byRoot, task.rootId, task);
+  const roots = todos.filter((task) => !task.parentId || !ids.has(task.rootId));
+  const plans = roots.filter((task) => !task.startRequested);
+  const active = roots.filter((task) => task.startRequested);
+  const legacy = inputs.legacy.get(target) ?? [];
+  const rules = inputs.rules.get(target) ?? [];
+  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: byRoot.get(record.id) ?? [] });
+  const attention = /review|needs_|blocked|failed|unknown|waiting_approval/;
+  const priority = (item) => attention.test(item.record.status) || item.related.some((child) => attention.test(child.status)) ? 0 : /running|queued/.test(item.record.status ?? "") ? 1 : 2;
+  const sort = (a, b) => Number(isEnded(a.record)) - Number(isEnded(b.record)) || priority(a) - priority(b) || (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0) || a.record.id.localeCompare(b.record.id);
+  return {
+    target,
+    todos,
+    plans: [...plans.map((task) => entry("todo", task, "todos")), ...rules.map((rule) => entry("schedule", rule, "todos"))].sort(sort),
+    tasks: [...active.map((task) => entry("todo", task, "tasks")), ...legacy.map((task) => entry("legacy", task, "tasks"))].sort(sort)
+  };
 }
 
 // src/client/mek/tasks.jsx
@@ -22223,14 +22220,32 @@ function TaskReviewForm({ action, initialSummary = "", initialEvidence = "", cri
   };
   return /* @__PURE__ */ import_react59.default.createElement("form", { className: "mek-task-review", onSubmit: save, "aria-label": reviewLabel(action) }, action === "archive" ? /* @__PURE__ */ import_react59.default.createElement("label", null, label("Reason for archiving", "归档原因"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "summary", required: true, rows: 3 })) : action === "retry" ? /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("p", null, label("Retry this assignment after the blocker has been addressed.", "解决阻塞后，只重试这一项。")), /* @__PURE__ */ import_react59.default.createElement("label", null, label("What changed and what still needs checking", "解阻情况和剩余验证"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "feedback", required: true, rows: 3 }))) : /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("label", null, label("Outcome", "结果摘要"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "summary", required: true, rows: 3, defaultValue: initialSummary })), /* @__PURE__ */ import_react59.default.createElement("label", null, label("Reviewed evidence", "已核对的证据"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "evidence", required: true, rows: 2, defaultValue: initialEvidence })), criteria.map((criterion, i) => /* @__PURE__ */ import_react59.default.createElement("label", { key: i }, criterion, /* @__PURE__ */ import_react59.default.createElement("textarea", { name: `criterion-${i}`, required: true, rows: 2 }))), /* @__PURE__ */ import_react59.default.createElement("label", { className: "mek-task-review-check" }, /* @__PURE__ */ import_react59.default.createElement("input", { type: "checkbox", required: true }), label("I checked the outcome and evidence", "我已核对结果和证据"))), error && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react59.default.createElement("button", { type: "submit", disabled: busy }, action === "retry" ? label("Retry assignment", "重试此项") : reviewLabel(action)), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: close }, label("Back", "返回"))));
 }
-function TaskCard({ task, roster, team, ctx, compact: compact2 = false, onChanged }) {
+function TaskCard({ task: entry, roster, team, ctx, compact: compact2 = false, onChanged }) {
   const [busy, setBusy] = (0, import_react59.useState)(false);
   const [review, setReview] = (0, import_react59.useState)(null);
+  const [expanded, setExpanded] = (0, import_react59.useState)(false);
+  const [loaded, setLoaded] = (0, import_react59.useState)(null);
+  const [failure, setFailure] = (0, import_react59.useState)("");
+  const [retry, retryLoad] = (0, import_react59.useState)(0);
+  const { id, updatedAt, inboxFingerprint } = entry;
+  const summary = inboxFingerprint !== void 0;
+  const task = summary ? loaded?.version === inboxFingerprint && loaded?.updatedAt === updatedAt && loaded?.task.id === id ? loaded.task : entry : entry;
+  (0, import_react59.useEffect)(() => {
+    if (!summary || !expanded) return;
+    const controller = new AbortController();
+    setFailure("");
+    call("mek-task-detail", { taskId: id }, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setLoaded({ task: value, version: inboxFingerprint, updatedAt });
+    }).catch((error) => {
+      if (!controller.signal.aborted) setFailure(error.message);
+    });
+    return () => controller.abort();
+  }, [summary, expanded, id, inboxFingerprint, updatedAt, retry]);
   const closed = isEnded(task);
   const openReview = (action, work) => setReview({ action, work, updatedAt: task.updatedAt });
   const submit = async (values) => {
-    const { action, work, updatedAt } = review;
-    await call("task-review", { ...values, action, taskId: task.id, updatedAt, workId: work?.id, resultAt: work?.resultAt });
+    const { action, work, updatedAt: updatedAt2 } = review;
+    await call("task-review", { ...values, action, taskId: task.id, updatedAt: updatedAt2, workId: work?.id, resultAt: work?.resultAt });
     await team.refresh();
     onChanged?.(task.id);
   };
@@ -22246,7 +22261,7 @@ function TaskCard({ task, roster, team, ctx, compact: compact2 = false, onChange
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ import_react59.default.createElement("details", { className: "mek-task", "data-task-state": task.status }, /* @__PURE__ */ import_react59.default.createElement("summary", null, /* @__PURE__ */ import_react59.default.createElement("span", { className: compact2 ? "mek-task-title" : void 0 }, compact2 ? task.title ?? task.summary : label("Team task", "团队任务")), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(task.status)), !compact2 && /* @__PURE__ */ import_react59.default.createElement("span", { className: "mek-task-preview" }, task.title ?? task.summary)), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, task.archiveReason && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Reason for archiving: ", "归档原因："), task.archiveReason), (task.blockers ?? []).filter((item) => item.kind !== "criteria").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: `${item.kind}:${item.id}`, className: "mek-task-blocker", "data-kind": item.kind, role: "status" }, blockerLabel(item))), task.status === "needs_report" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Use the returned result and evidence to add a report.", "根据已返回的结果和证据补报告。")), task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("The results are ready for the owner to review and accept. The task is not still executing.", "结果已返回，等待负责人检查证据并验收。")), (task.work ?? []).filter((item) => item.status !== "superseded").map((item) => /* @__PURE__ */ import_react59.default.createElement("div", { key: item.id, className: "mek-task-step" }, /* @__PURE__ */ import_react59.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(item.status)), item.status === "abandoned" && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.lateResultAt && /* @__PURE__ */ import_react59.default.createElement("p", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Late result", "迟到结果")), /* @__PURE__ */ import_react59.default.createElement("br", null), item.lateResult), item.report && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement("p", null, item.report.summary, /* @__PURE__ */ import_react59.default.createElement("br", null), item.report.evidence), item.status !== "abandoned" && !item.report && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.report?.artifacts?.length > 0 && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement(Artifacts, { values: item.report.artifacts, sessionId: item.report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId ?? roster.byId[item.to]?.sessionId ?? item.to, ctx }), !closed && !review && item.status === "needs_report" && item.resultAt && item.result?.trim() && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("report", item) }, reviewLabel("report")), !closed && !review && ["blocked", "failed"].includes(item.status) && !task.work?.some((parent) => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("retry", item) }, reviewLabel("retry")))), (task.decisions ?? []).filter((item) => item.status === "open").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: item.id }, label("Question being handled by the owner: ", "负责人正在处理的问题："), item.question)), task.deliveries?.some((item) => item.status === "uncertain") && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("A delivery is being reconciled. The task has not been repeated.", "消息送达情况待核对，未重复执行任务。")), review && !closed && /* @__PURE__ */ import_react59.default.createElement(TaskReviewForm, { key: `${review.action}:${review.work?.id ?? task.id}`, action: review.action, initialSummary: review.action === "report" ? review.work.report?.summary ?? review.work.result : "", initialEvidence: review.action === "report" ? review.work.report?.evidence : "", criteria: review.action === "accept" ? task.criteria : void 0, submit, close: () => setReview(null) }), !closed && !review && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("accept") }, reviewLabel("accept")), task.canArchive && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => openReview("archive") }, reviewLabel("archive")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => cancel(task.id) }, label("Cancel task", "取消任务")))));
+  return /* @__PURE__ */ import_react59.default.createElement("details", { className: "mek-task", "data-task-state": task.status, onToggle: (event) => setExpanded(event.currentTarget.open) }, /* @__PURE__ */ import_react59.default.createElement("summary", null, /* @__PURE__ */ import_react59.default.createElement("span", { className: compact2 ? "mek-task-title" : void 0 }, compact2 ? task.title ?? task.summary : label("Team task", "团队任务")), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(task.status)), !compact2 && /* @__PURE__ */ import_react59.default.createElement("span", { className: "mek-task-preview" }, task.title ?? task.summary)), summary && task === entry ? expanded && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, failure ? /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, failure, " ", /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => retryLoad((value) => value + 1) }, label("Try again", "重试"))) : /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Loading task details…", "正在加载任务详情…"))) : /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, task.archiveReason && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Reason for archiving: ", "归档原因："), task.archiveReason), (task.blockers ?? []).filter((item) => item.kind !== "criteria").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: `${item.kind}:${item.id}`, className: "mek-task-blocker", "data-kind": item.kind, role: "status" }, blockerLabel(item))), task.status === "needs_report" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Use the returned result and evidence to add a report.", "根据已返回的结果和证据补报告。")), task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("The results are ready for the owner to review and accept. The task is not still executing.", "结果已返回，等待负责人检查证据并验收。")), (task.work ?? []).filter((item) => item.status !== "superseded").map((item) => /* @__PURE__ */ import_react59.default.createElement("div", { key: item.id, className: "mek-task-step" }, /* @__PURE__ */ import_react59.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(item.status)), item.status === "abandoned" && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.lateResultAt && /* @__PURE__ */ import_react59.default.createElement("p", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Late result", "迟到结果")), /* @__PURE__ */ import_react59.default.createElement("br", null), item.lateResult), item.report && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement("p", null, item.report.summary, /* @__PURE__ */ import_react59.default.createElement("br", null), item.report.evidence), item.status !== "abandoned" && !item.report && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.report?.artifacts?.length > 0 && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement(Artifacts, { values: item.report.artifacts, sessionId: item.report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId ?? roster.byId[item.to]?.sessionId ?? item.to, ctx }), !closed && !review && item.status === "needs_report" && item.resultAt && item.result?.trim() && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("report", item) }, reviewLabel("report")), !closed && !review && ["blocked", "failed"].includes(item.status) && !task.work?.some((parent) => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("retry", item) }, reviewLabel("retry")))), (task.decisions ?? []).filter((item) => item.status === "open").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: item.id }, label("Question being handled by the owner: ", "负责人正在处理的问题："), item.question)), task.deliveries?.some((item) => item.status === "uncertain") && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("A delivery is being reconciled. The task has not been repeated.", "消息送达情况待核对，未重复执行任务。")), review && !closed && /* @__PURE__ */ import_react59.default.createElement(TaskReviewForm, { key: `${review.action}:${review.work?.id ?? task.id}`, action: review.action, initialSummary: review.action === "report" ? review.work.report?.summary ?? review.work.result : "", initialEvidence: review.action === "report" ? review.work.report?.evidence : "", criteria: review.action === "accept" ? task.criteria : void 0, submit, close: () => setReview(null) }), !closed && !review && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("accept") }, reviewLabel("accept")), task.canArchive && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => openReview("archive") }, reviewLabel("archive")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => cancel(task.id) }, label("Cancel task", "取消任务")))));
 }
 function TaskProgress({ team, sessionId, ctx, all = false }) {
   const roster = team.hooks.useRoster((value) => value);
@@ -22305,7 +22320,7 @@ function TaskProgress({ team, sessionId, ctx, all = false }) {
   const roomSessions = new Set(room2 ? [room2.id, sessionId, ...Object.values(room2.sessions ?? {}), ...room2.parts ?? []] : []);
   const known = all ? [...new Map([...history, ...roster.tasks ?? []].map((task) => [task.id, task])).values()] : roster.tasks ?? [];
   const planned = new Set((roster.todos ?? []).map((task) => task.executionId).filter(Boolean));
-  const owned = known.filter((task) => !planned.has(task.id) && (all || (room2 ? roomSessions.has(task.originSessionId) || task.work?.some((item) => item.fromRoom === room2.id || item.room === room2.id) : task.owner === owner)));
+  const owned = known.filter((task) => !planned.has(task.id) && (all || (room2 ? roomSessions.has(task.originSessionId) || task.roomIds?.includes(room2.id) || task.work?.some((item) => item.fromRoom === room2.id || item.room === room2.id) : task.owner === owner)));
   const tasks = owned.filter((task) => !all || (filter === "all" || (filter === "open" ? !isEnded(task) : task.status === filter)) && `${task.title ?? ""} ${task.summary ?? ""} ${roster.byId[task.owner]?.name ?? ""}`.toLowerCase().includes(search.toLowerCase()));
   const foldOwner = room2?.id ?? owner;
   const expanded = all || folds[foldOwner] !== true;
@@ -22693,6 +22708,8 @@ var TEAM_HEADER_CSS = `
 var COMPACT_HEADER_CSS = `.mek-team-header[data-compact]{grid-template-columns:minmax(0,1fr) 28px;gap:8px;padding:0 8px}.mek-team-header[data-compact] .mek-team-center{grid-column:1}.mek-team-header[data-compact] .mek-team-tools{grid-column:2}.mek-team-header[data-compact] .bt-list{margin:0}.mek-team-menu [role=menuitem]{position:relative}.mek-team-menu [role=menuitem] .mek-tab-dot{position:static;margin-left:auto}`;
 
 // src/shared/group-task-text.js
+var visibleGroupText = (text5) => Boolean(text5?.trim()) && !isGroupAcknowledgement(text5) && !isLegacyTaskReminder(text5);
+var visibleGroupReply = (reply) => reply.kind !== void 0 || visibleGroupText(reply.text);
 function isGroupAcknowledgement(text5) {
   return /^\s*(?:\[\s*pass\s*\]|pass|收到|明白|好的|了解|acknowledged|got it|understood)[.。!！]?\s*$/i.test(text5 ?? "");
 }
@@ -22703,8 +22720,6 @@ function isLegacyTaskReminder(text5) {
 
 // src/client/mek/group-chat.jsx
 var import_react63 = __toESM(require("react"), 1);
-var visibleText = (text5) => Boolean(text5?.trim()) && !isGroupAcknowledgement(text5) && !isLegacyTaskReminder(text5);
-var visibleReply = (reply) => reply.kind !== void 0 || visibleText(reply.text);
 function GroupChat({ sessionId, team }) {
   const { hooks, actions } = team;
   const roster = hooks.useRoster((value) => value);
@@ -22716,7 +22731,7 @@ function GroupChat({ sessionId, team }) {
     state: entry.approvals.some((approval) => approval.roomId === sessionId) ? "ask" : "work"
   }));
   const activityKey = JSON.stringify(active);
-  const [view, setView] = (0, import_react63.useState)({ items: [], cursor: null, progress: [], loading: true });
+  const [view, setView] = (0, import_react63.useState)({ items: [], cursor: null, searchCursor: null, progress: [], loading: true });
   const [error, setError] = (0, import_react63.useState)(null);
   const scroll = (0, import_react63.useRef)(null);
   const follow = (0, import_react63.useRef)(true);
@@ -22725,13 +22740,21 @@ function GroupChat({ sessionId, team }) {
   (0, import_react63.useEffect)(() => {
     let stopped = false;
     const abort = new AbortController();
+    let knownSession, latestKey, lastRead = 0, refreshTimer;
     const load = async (cursor) => {
       if (request.current) return;
       request.current = true;
       try {
-        const page = await call("room-chat", { roomId: sessionId, ...cursor === void 0 ? {} : { cursor } }, abort.signal);
+        const page = await call("room-chat", { roomId: sessionId, visible: true, knownSession, cursor }, abort.signal);
         if (stopped) return;
         setError(null);
+        if (cursor === void 0) {
+          lastRead = Date.now();
+          const key = JSON.stringify([page.sessionId, page.items, page.progress]);
+          if (key === latestKey) return;
+          knownSession = page.sessionId;
+          latestKey = key;
+        }
         const node = scroll.current;
         const beforeHeight = cursor === void 0 ? null : node.scrollHeight;
         setView((old) => {
@@ -22743,10 +22766,12 @@ function GroupChat({ sessionId, team }) {
             item.key ??= `${item.sessionId}:${item.seq}:${item.kind}:${item.block ?? 0}`;
             entries3.set(item.key, item);
           }
+          const pageHistory = !latest || old.loading || changedPart;
           return {
             items: [...entries3.values()].sort((a, b) => a.part - b.part || a.seq - b.seq || (a.block ?? 0) - (b.block ?? 0)),
             sessionId: latest ? page.sessionId : old.sessionId,
-            cursor: cursor !== void 0 || old.loading || changedPart ? page.cursor : old.cursor,
+            cursor: pageHistory ? page.cursor : old.cursor,
+            searchCursor: pageHistory ? page.searchCursor ?? null : old.searchCursor,
             progress: page.progress,
             loading: false,
             beforeHeight
@@ -22761,15 +22786,21 @@ function GroupChat({ sessionId, team }) {
     refresh.current = load;
     void load();
     const off = team.chat.on((event) => {
-      if (["hello", "revision", "live"].includes(event)) void load();
+      if (!["hello", "revision", "live"].includes(event) || refreshTimer !== void 0) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = void 0;
+        void load();
+      }, 0);
     });
     const timer = setInterval(() => {
-      if (!document.hidden) void load();
+      const running = team.work.getSnapshot().rooms?.[sessionId]?.length;
+      if (!document.hidden && (running || Date.now() - lastRead >= 14e3)) void load();
     }, 2e3);
     return () => {
       stopped = true;
       abort.abort();
       clearInterval(timer);
+      clearTimeout(refreshTimer);
       off();
       refresh.current = null;
     };
@@ -22784,16 +22815,16 @@ function GroupChat({ sessionId, team }) {
   return /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-chat" }, /* @__PURE__ */ import_react63.default.createElement("div", { ref: scroll, className: "dsb-scroll", "data-conversation-scroll": "", onScroll: () => {
     const node = scroll.current;
     follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-  } }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, view.cursor !== null && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.(view.cursor) }, t("Load earlier")), view.items.map((item) => {
-    if (item.kind === "group") return /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleReply });
+  } }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, (view.cursor ?? view.searchCursor) !== null && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.(view.cursor ?? view.searchCursor) }, t(view.cursor ? "Load earlier" : "Find earlier messages")), view.items.map((item) => {
+    if (item.kind === "group") return /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply });
     if (item.kind === "post") {
       const text5 = stripHeader(contentText(item.content));
-      if (!visibleText(text5)) return null;
+      if (!visibleGroupText(text5)) return null;
       const bot = roster.byId[item.botId] ?? { id: item.botId, name: item.name, color: "gray" };
       return /* @__PURE__ */ import_react63.default.createElement(GroupMessage, { key: item.key, bot, text: text5, room: room2, roster, actions, time: item.time });
     }
     return /* @__PURE__ */ import_react63.default.createElement(ChatRows, { key: item.key, items: [item], sessionId: item.sessionId, roster, actions, useUi: hooks.useUi, clock: true });
-  }), view.progress.filter((id) => !view.items.some((item) => item.callId === id)).map((id) => /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: id, sessionId, callId: id, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleReply })), error && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react63.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
+  }), view.progress.filter((id) => !view.items.some((item) => item.callId === id)).map((id) => /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: id, sessionId, callId: id, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply })), error && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react63.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
     const bot = roster.byId[entry.id];
     const label3 = entry.state === "ask" ? t("Waiting for your approval") : workPhrase(entry.doing);
     return /* @__PURE__ */ import_react63.default.createElement("div", { key: entry.id, className: "bt-typing", "data-running-bot": entry.id, "data-resource-wait": entry.doing.resourceWait ? "" : void 0, role: "status" }, /* @__PURE__ */ import_react63.default.createElement(BotMark, { bot, size: 22, state: entry.state === "ask" ? "alert" : workState(entry.doing) }), /* @__PURE__ */ import_react63.default.createElement("span", { className: "bt-typing-text" }, /* @__PURE__ */ import_react63.default.createElement("span", { className: "bt-typing-label", title: entry.doing.resourceWait ? label3 : void 0 }, /* @__PURE__ */ import_react63.default.createElement(Shimmer, null, bot.name, " · ", label3, entry.doing.resourceWait ? "" : "…")), /* @__PURE__ */ import_react63.default.createElement(Elapsed, { at: entry.doing.since, className: "bt-typing-time" })));
@@ -23159,7 +23190,7 @@ function createTaskInbox(storage, events = globalThis.window) {
       return null;
     }
   };
-  let saved = read2(), entries2 = /* @__PURE__ */ new Map(), version = 0;
+  let saved = read2(), byTarget = /* @__PURE__ */ new Map(), fingerprints = /* @__PURE__ */ new WeakMap(), version = 0;
   const publish3 = () => {
     version++;
     for (const listener of listeners4) listener();
@@ -23171,21 +23202,27 @@ function createTaskInbox(storage, events = globalThis.window) {
       broken = true;
     }
   };
+  const fingerprintFor = (entry) => {
+    if (!fingerprints.has(entry)) fingerprints.set(entry, taskFingerprint(entry));
+    return fingerprints.get(entry);
+  };
   const update = (roster, nativeTodos = false) => {
     if (!roster.ready) return;
-    entries2 = /* @__PURE__ */ new Map();
+    byTarget = /* @__PURE__ */ new Map();
+    fingerprints = /* @__PURE__ */ new WeakMap();
+    const inputs = indexTaskInputs(roster);
     for (const subject of [...roster.bots, ...roster.rooms]) {
-      const view = conversationTasks(roster, subject.id);
+      const view = conversationTasks(roster, subject.id, inputs);
       const plans = nativeTodos && !roster.roomsById[subject.id] ? [] : view.plans;
-      for (const entry of [...plans, ...view.tasks]) entries2.set(entry.key, entry);
+      byTarget.set(subject.id, plans.concat(view.tasks));
     }
     if (!saved) {
-      saved = { version: 1, seen: Object.fromEntries([...entries2].map(([key, entry]) => [key, taskFingerprint(entry)])) };
+      saved = { version: 1, seen: Object.fromEntries([...byTarget.values()].flat().map((entry) => [entry.key, fingerprintFor(entry)])) };
       persist();
     }
     publish3();
   };
-  const unread = (entry) => !!saved && saved.seen[entry.key] !== taskFingerprint(entry);
+  const unread = (entry) => !!saved && saved.seen[entry.key] !== fingerprintFor(entry);
   const acknowledge = (entry) => {
     if (!saved) return;
     const fingerprint = taskFingerprint(entry);
@@ -23206,7 +23243,7 @@ function createTaskInbox(storage, events = globalThis.window) {
     update,
     unread,
     acknowledge,
-    has: (target, bucket) => [...entries2.values()].some((entry) => entry.target === target && (!bucket || entry.bucket === bucket) && unread(entry)),
+    has: (target, bucket) => byTarget.get(target)?.some((entry) => (!bucket || entry.bucket === bucket) && unread(entry)) ?? false,
     getSnapshot: () => version,
     subscribe: (listener) => {
       listeners4.add(listener);
@@ -23430,15 +23467,15 @@ var SESSION_QUEUE_CSS = `
 // src/client/mek/view.jsx
 var import_react72 = __toESM(require("react"), 1);
 var STYLES = TASK_PROGRESS_CSS + TURN_ERROR_CSS + SHELL_CSS + CONVERSATION_CSS + SIDEBAR_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS + MODEL_CSS + FOLDER_CSS + AVATAR_LIBRARY_CSS + PROVIDERS_CSS + SECRET_CSS + USAGE_CSS + FEEDBACK_CSS + ABOUT_CSS + MEMBER_CSS + USER_MESSAGE_CSS + BROWSER_CSS + WIDGET_CSS2 + HANDOFF_CSS + SIDE_CSS + chat_default;
-function TeamView({ ctx, requests, useSessionStatus, nativeTasks, viewport }) {
+function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }) {
   const team = (0, import_react72.useMemo)(() => {
-    const value = createTeam();
+    const value = createTeam(teamState);
     value.taskInbox = createTaskInbox();
     value.actions.schedules = void 0;
     value.actions.composeGoal = void 0;
     attachAgentActions(value, ctx);
     return value;
-  }, [ctx]);
+  }, [ctx, teamState]);
   (0, import_react72.useSyncExternalStore)(team.taskInbox.subscribe, team.taskInbox.getSnapshot);
   (0, import_react72.useEffect)(() => {
     const stopWatching = watchDeletedSubjects(team);
@@ -23511,20 +23548,24 @@ function TeamView({ ctx, requests, useSessionStatus, nativeTasks, viewport }) {
   const OverviewPage = (0, import_react72.useMemo)(() => function OverviewPage2() {
     return /* @__PURE__ */ import_react72.default.createElement(TeamOverview, { team, ctx, embedded: true });
   }, [team, ctx]);
+  const hostSessions = (0, import_react72.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
+  const ownSessions = (0, import_react72.useSyncExternalStore)(team.sessions.subscribe, team.sessions.getSnapshot);
+  const sessionList = (0, import_react72.useMemo)(() => {
+    const byId = Object.fromEntries(Object.entries(hostSessions.byId).map(([id, row]) => [id, { ...row, retainedBy: {} }]));
+    for (const [id, row] of Object.entries(ownSessions.byId)) byId[id] = { ...byId[id], retainedBy: {}, ...row };
+    return { ...ownSessions, byId };
+  }, [hostSessions, ownSessions]);
   const views = {
     ...hooks,
     actions,
     TeamOverview: OverviewPage,
     useFrame: (selector) => selector({ viewport, sidebarWidth: 0, collapsedWidth: 0 }),
-    useSessions: (selector) => {
-      const host = (0, import_react72.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
-      return hooks.useSessions((own) => selector({ ...own, byId: Object.fromEntries([.../* @__PURE__ */ new Set([...Object.keys(host.byId), ...Object.keys(own.byId)])].map((id) => [id, { ...host.byId[id], retainedBy: {}, ...own.byId[id] }])) }));
-    }
+    useSessions: (selector) => selector(sessionList)
   };
   const themed = themeCss(allThemes()[prefs?.theme] ?? allThemes().deepseek, prefs?.accent);
   return /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react72.default.createElement(TeamHeader, { team, views }), /* @__PURE__ */ import_react72.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, { key: shown }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react72.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react72.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react72.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react72.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react72.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react72.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react72.default.createElement(ErrorToast, { ...views })));
 }
-function NativeBot({ ctx, requests, useSessionStatus, nativeTasks }) {
+function NativeBot({ ctx, requests, teamState, useSessionStatus, nativeTasks }) {
   const root = (0, import_react72.useRef)(null);
   const [ready, setReady] = (0, import_react72.useState)(false);
   const [viewport, setViewport] = (0, import_react72.useState)(0);
@@ -23547,7 +23588,7 @@ function NativeBot({ ctx, requests, useSessionStatus, nativeTasks }) {
       release();
     };
   }, []);
-  return /* @__PURE__ */ import_react72.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react72.default.createElement(TeamView, { ctx, requests, useSessionStatus, nativeTasks, viewport }));
+  return /* @__PURE__ */ import_react72.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react72.default.createElement(TeamView, { ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }));
 }
 
 // src/client/approval-notices.js
@@ -23621,39 +23662,83 @@ function watchNativeNotices(team, { notifyClass = globalThis.Notification, stora
     for (const note of notes) note.close();
   };
 }
-function startNativeNotices({ show: show2, shownSession = () => null }) {
+
+// src/client/mek/team-state.js
+var NO_WORK2 = { bots: {}, approvals: [] };
+var setChanged = (source, value) => {
+  if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value);
+};
+function createTeamState(locale) {
   const roster = createSource(EMPTY_ROSTER);
-  const work = createSource({ approvals: [] });
-  const stopNotices = watchNativeNotices({ roster, work }, { show: show2, shownSession });
-  let stopped = false;
-  let pending = null;
-  const refresh = async () => {
-    if (stopped || pending) return;
-    const controller = new AbortController();
-    pending = controller;
-    try {
-      const value = await call("state", { since: roster.getSnapshot().revision, models: roster.getSnapshot().modelsKey ?? "" }, controller.signal);
-      if (stopped) return;
-      if (Array.isArray(value.bots)) roster.set(indexRoster(value));
-      else if (value.mekTeam) roster.set({ ...roster.getSnapshot(), mekTeam: value.mekTeam });
-      work.set(value.work ?? { approvals: [] });
-    } catch {
-    } finally {
-      if (pending === controller) pending = null;
+  const activity = createSource({});
+  const work = createSource(NO_WORK2);
+  const memoryNews = createSource({});
+  const error = createSource(null);
+  let liveKey, newsKey, controller, pending, queued;
+  async function load(signal) {
+    const current = roster.getSnapshot();
+    const value = await call("state", { since: current.revision, models: current.modelsKey ?? "", locale, live: liveKey, taskSummary: true }, signal);
+    if (signal.aborted) return;
+    liveKey = value.liveKey;
+    error.set(null);
+    if (!value.unchanged) {
+      roster.set(indexRoster(value));
+    } else {
+      const changed = {};
+      if (value.connectors !== void 0 && JSON.stringify(value.connectors) !== JSON.stringify(current.connectors ?? [])) changed.connectors = value.connectors;
+      if (value.capabilityStatuses !== void 0 && JSON.stringify(value.capabilityStatuses) !== JSON.stringify(current.capabilityStatuses ?? {})) changed.capabilityStatuses = value.capabilityStatuses;
+      if (Object.keys(changed).length) roster.set({ ...current, ...changed });
     }
-  };
-  const stopFeed = openFeed2((event) => {
-    if (["hello", "revision", "live"].includes(event)) void refresh();
-  });
-  const timer = setInterval(() => void refresh(), 15e3);
-  void refresh();
-  return () => {
-    stopped = true;
-    pending?.abort();
-    clearInterval(timer);
-    stopFeed();
-    stopNotices();
-  };
+    if (value.activity !== void 0) setChanged(activity, value.activity);
+    if (value.work !== void 0) setChanged(work, value.work);
+    if (value.memoryNews !== void 0) {
+      const key = JSON.stringify(value.memoryNews);
+      if (key !== newsKey) {
+        const opening = newsKey === void 0;
+        newsKey = key;
+        memoryNews.set((state) => Object.fromEntries(Object.entries(value.memoryNews).map(([id, entry]) => [
+          id,
+          state[id]?.at === entry.at ? state[id] : { ...entry, seen: opening ? 0 : Date.now() }
+        ])));
+      }
+    }
+  }
+  function refresh() {
+    if (!controller) return Promise.resolve();
+    if (pending) {
+      queued ??= pending.catch(() => {
+      }).then(() => {
+        queued = null;
+        return refresh();
+      });
+      return queued;
+    }
+    const { signal } = controller;
+    pending = load(signal).catch((failure) => {
+      if (!signal.aborted) error.set(failure);
+      throw failure;
+    }).finally(() => {
+      pending = null;
+    });
+    return pending;
+  }
+  function start() {
+    controller = new AbortController();
+    const read2 = () => void refresh().catch(() => {
+    });
+    const stopFeed = openFeed2((event) => {
+      if (["hello", "revision", "live"].includes(event)) read2();
+    });
+    const timer = setInterval(read2, 15e3);
+    read2();
+    return () => {
+      controller.abort();
+      controller = null;
+      stopFeed();
+      clearInterval(timer);
+    };
+  }
+  return { roster, activity, work, memoryNews, error, refresh, start };
 }
 
 // src/client/mek/index.jsx
@@ -23663,7 +23748,9 @@ var PANEL = "mek-bot";
 function apply(ctx) {
   const requests = createSource(null);
   const nativeTasks = createNativeTasks(ctx);
-  ctx.effect(() => startNativeNotices({
+  const teamState = createTeamState(createLocale(globalThis.navigator?.language ?? "en").getLocale().active);
+  ctx.effect(() => teamState.start());
+  ctx.effect(() => watchNativeNotices(teamState, {
     show: (id) => {
       requests.set(id);
       ctx.layout.selectPanel(PANEL);
@@ -23672,7 +23759,7 @@ function apply(ctx) {
   }));
   const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react73.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react73.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react73.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
   ctx.slots.inject("main", () => {
-    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, requests, useSessionStatus, nativeTasks }));
+    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, requests, teamState, useSessionStatus, nativeTasks }));
     ctx.effect(() => rememberPanel(ctx.layout, PANEL));
   });
   ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: -50, label: () => "Bot" }, Icon));

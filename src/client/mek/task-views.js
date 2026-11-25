@@ -7,35 +7,57 @@ export function taskBucket({ record, related = [] }) {
   }
   return ['running', 'queued'].includes(record.status) ? 'running' : 'attention'
 }
-export function conversationTasks(roster, sessionId) {
-  const room = roster.roomsById[sessionId], botId = roster.byId[sessionId]?.id ?? sessionId
-  const target = room?.id ?? botId
-  const todos = (roster.todos ?? []).filter(task => task.roomId === target || task.botId === botId || (!room && task.worker === botId))
-  const roots = todos.filter(task => !task.parentId || !todos.some(root => root.id === task.rootId))
+function append(map, key, value) {
+  if (key === undefined || key === null) return
+  if (!map.has(key)) map.set(key, [])
+  map.get(key).push(value)
+}
+
+export function indexTaskInputs(roster) {
+  const todos = new Map(), legacy = new Map(), rules = new Map(), groupBySession = new Map()
+  const planned = new Set()
+  for (const room of roster.rooms) {
+    for (const id of [room.id, room.sessionId, ...(room.ownParts ?? []), ...Object.values(room.sessions ?? {}), ...(room.parts ?? [])]) {
+      if (id) groupBySession.set(id, room.id)
+    }
+  }
+  for (const task of roster.todos ?? []) {
+    if (task.executionId) planned.add(task.executionId)
+    const worker = roster.roomsById[task.worker] ? undefined : task.worker
+    for (const target of new Set([task.roomId, task.botId, worker])) append(todos, target, task)
+  }
+  for (const task of roster.tasks ?? []) {
+    if (planned.has(task.id)) continue
+    const targets = new Set([task.owner, groupBySession.get(task.originSessionId), ...(task.roomIds ?? [])])
+    for (const work of task.work ?? []) {
+      targets.add(work.fromRoom)
+      targets.add(work.room)
+    }
+    for (const target of targets) append(legacy, target, task)
+  }
+  for (const rule of roster.todoSchedules?.rules ?? []) append(rules, rule.target, rule)
+  return { todos, legacy, rules }
+}
+
+export function conversationTasks(roster, sessionId, inputs = indexTaskInputs(roster)) {
+  const room = roster.roomsById[sessionId]
+  const target = room?.id ?? roster.byId[sessionId]?.id ?? sessionId
+  const todos = inputs.todos.get(target) ?? []
+  const ids = new Set(todos.map(task => task.id))
+  const byRoot = new Map()
+  for (const task of todos) if (task.rootId !== task.id) append(byRoot, task.rootId, task)
+  const roots = todos.filter(task => !task.parentId || !ids.has(task.rootId))
   const plans = roots.filter(task => !task.startRequested)
   const active = roots.filter(task => task.startRequested)
-  const planned = new Set((roster.todos ?? []).map(task => task.executionId).filter(Boolean))
-  const sessions = new Set(room ? [room.id, sessionId, room.sessionId, ...Object.values(room.sessions ?? {}), ...(room.parts ?? [])].filter(Boolean) : [])
-  const legacy = (roster.tasks ?? []).filter(task => !planned.has(task.id) && (room ? sessions.has(task.originSessionId) || task.work?.some(work => work.fromRoom === room.id || work.room === room.id) : task.owner === botId))
-  const rules = (roster.todoSchedules?.rules ?? []).filter(rule => rule.target === target)
-  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: todos.filter(child => child.rootId === record.id && child.id !== record.id) })
-  const priority = item => /review|needs_|blocked|failed|unknown|waiting_approval/.test([item.record, ...item.related].map(r => r.status).join(' ')) ? 0 : /running|queued/.test(item.record.status ?? '') ? 1 : 2
+  const legacy = inputs.legacy.get(target) ?? []
+  const rules = inputs.rules.get(target) ?? []
+  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: byRoot.get(record.id) ?? [] })
+  const attention = /review|needs_|blocked|failed|unknown|waiting_approval/
+  const priority = item => attention.test(item.record.status) || item.related.some(child => attention.test(child.status)) ? 0 : /running|queued/.test(item.record.status ?? '') ? 1 : 2
   const sort = (a, b) => Number(isEnded(a.record)) - Number(isEnded(b.record)) || priority(a) - priority(b) || (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0) || a.record.id.localeCompare(b.record.id)
   return { target, todos,
     plans: [...plans.map(task => entry('todo', task, 'todos')), ...rules.map(rule => entry('schedule', rule, 'todos'))].sort(sort),
     tasks: [...active.map(task => entry('todo', task, 'tasks')), ...legacy.map(task => entry('legacy', task, 'tasks'))].sort(sort) }
 }
 
-// A poll, a tool heartbeat or queued→running is not a new item for the reader.
-export function taskFingerprint(entry) {
-  const r = entry.record
-  const status = value => ['queued', 'running'].includes(value) ? 'active' : value
-  const shape = entry.kind === 'schedule' ? [r.title, r.instruction, r.action, r.when, r.enabled, r.state]
-    : [r.title ?? r.summary, r.instruction, r.criteria, status(r.status), r.worker, r.dependencies, r.resultVersion, r.attempts?.length,
-      (r.work ?? []).map(work => [work.id, status(work.status), work.report, work.resultAt]), r.assignment?.report,
-      (r.decisions ?? []).filter(decision => decision.status === 'open').map(decision => [decision.id, decision.question]),
-      (entry.related ?? []).map(child => [child.id, child.title, status(child.status), child.worker, child.dependencies, child.resultVersion, child.attempts?.length, child.assignment?.report])]
-  let hash = 2166136261
-  for (const c of JSON.stringify(shape)) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619)
-  return (hash >>> 0).toString(36)
-}
+export { taskFingerprint } from '../../shared/task-fingerprint.js'

@@ -2,6 +2,7 @@
 // Text helpers
 import { dateLocale, t } from './i18n.js'
 import { mentionSpans } from '../shared/mentions.js'
+import { stripHeader } from '../shared/message-text.js'
 
 export const MENTION_ORIGIN = 'https://bots.local/'
 
@@ -70,10 +71,7 @@ export function elapsedLabel(ms) {
   return `${hours > 0 ? `${hours}h ` : ''}${total >= 60 ? `${Math.floor(total / 60) % 60}m ` : ''}${total % 60}s`
 }
 
-export const contentText = content => (content ?? []).filter(block => block?.type === 'text').map(block => block.text).join('\n')
-// A name can contain brackets. Generated headers end at the newline; without a
-// newline, a legacy inline header still stops at its first closing bracket.
-export const HEADER = /^\[(Message from|Reply from|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/
+export { contentText, HEADER, stripHeader } from '../shared/message-text.js'
 export const currentPart = bot => bot.sessionId ?? bot.id
 // The prompts in a due scheduled task's message. DSH frames it for the model: one
 // task as `reminder_prompt_json: "…"`, several as `reminders_json: [{reminder_prompt}]`.
@@ -88,7 +86,6 @@ export function reminderPrompts(text) {
     return []
   }
 }
-export const stripHeader = text => text.replace(HEADER, '')
 
 // Of the Bots in a conversation, the one whose memory changed last, by the host's
 // clock: changes reaching one window in the same poll share a `seen` time.

@@ -99,9 +99,25 @@ export function TaskReviewForm({ action, initialSummary = '', initialEvidence = 
   </form>
 }
 
-export function TaskCard({ task, roster, team, ctx, compact = false, onChanged }) {
+export function TaskCard({ task: entry, roster, team, ctx, compact = false, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [review, setReview] = useState(null)
+  const [expanded, setExpanded] = useState(false)
+  const [loaded, setLoaded] = useState(null)
+  const [failure, setFailure] = useState('')
+  const [retry, retryLoad] = useState(0)
+  const { id, updatedAt, inboxFingerprint } = entry
+  const summary = inboxFingerprint !== undefined
+  const task = summary ? (loaded?.version === inboxFingerprint && loaded?.updatedAt === updatedAt && loaded?.task.id === id ? loaded.task : entry) : entry
+  useEffect(() => {
+    if (!summary || !expanded) return
+    const controller = new AbortController()
+    setFailure('')
+    call('mek-task-detail', { taskId: id }, controller.signal).then(value => {
+      if (!controller.signal.aborted) setLoaded({ task: value, version: inboxFingerprint, updatedAt })
+    }).catch(error => { if (!controller.signal.aborted) setFailure(error.message) })
+    return () => controller.abort()
+  }, [summary, expanded, id, inboxFingerprint, updatedAt, retry])
   const closed = isEnded(task)
   const openReview = (action, work) => setReview({ action, work, updatedAt: task.updatedAt })
   const submit = async values => {
@@ -115,9 +131,12 @@ export function TaskCard({ task, roster, team, ctx, compact = false, onChanged }
     catch (error) { team.actions.reportError(error, 'task-cancel') }
     finally { setBusy(false) }
   }
-  return <details className="mek-task" data-task-state={task.status}>
+  return <details className="mek-task" data-task-state={task.status} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary><span className={compact ? "mek-task-title" : undefined}>{compact ? task.title ?? task.summary : label('Team task', '团队任务')}</span><span>{taskStatus(task.status)}</span>{!compact && <span className="mek-task-preview">{task.title ?? task.summary}</span>}</summary>
-      <div className="mek-task-body">
+      {summary && task === entry ? expanded && <div className="mek-task-body">
+        {failure ? <p role="alert">{failure} <button type="button" onClick={() => retryLoad(value => value + 1)}>{label('Try again', '重试')}</button></p>
+          : <p role="status">{label('Loading task details…', '正在加载任务详情…')}</p>}
+      </div> : <div className="mek-task-body">
         {task.archiveReason && <p>{label('Reason for archiving: ', '归档原因：')}{task.archiveReason}</p>}
         {(task.blockers ?? []).filter(item => item.kind !== 'criteria').map(item => <p key={`${item.kind}:${item.id}`} className="mek-task-blocker" data-kind={item.kind} role="status">{blockerLabel(item)}</p>)}
         {task.status === 'needs_report' && <p role="status">{label('Use the returned result and evidence to add a report.', '根据已返回的结果和证据补报告。')}</p>}
@@ -140,7 +159,7 @@ export function TaskCard({ task, roster, team, ctx, compact = false, onChanged }
           {task.canArchive && <button type="button" disabled={busy} onClick={() => openReview('archive')}>{reviewLabel('archive')}</button>}
           <button type="button" disabled={busy} onClick={() => cancel(task.id)}>{label('Cancel task', '取消任务')}</button>
         </div>}
-      </div>
+      </div>}
     </details>
 }
 
@@ -183,7 +202,7 @@ export function TaskProgress({ team, sessionId, ctx, all = false }) {
   const roomSessions = new Set(room ? [room.id, sessionId, ...Object.values(room.sessions ?? {}), ...(room.parts ?? [])] : [])
   const known = all ? [...new Map([...history,...(roster.tasks ?? [])].map(task => [task.id, task])).values()] : (roster.tasks ?? [])
   const planned = new Set((roster.todos ?? []).map(task => task.executionId).filter(Boolean))
-  const owned = known.filter(task => !planned.has(task.id) && (all || (room ? roomSessions.has(task.originSessionId) || task.work?.some(item => item.fromRoom === room.id || item.room === room.id) : task.owner === owner)))
+  const owned = known.filter(task => !planned.has(task.id) && (all || (room ? roomSessions.has(task.originSessionId) || task.roomIds?.includes(room.id) || task.work?.some(item => item.fromRoom === room.id || item.room === room.id) : task.owner === owner)))
   const tasks = owned.filter(task => !all || (filter === 'all' || (filter === 'open' ? !isEnded(task) : task.status === filter)) && `${task.title ?? ''} ${task.summary ?? ''} ${roster.byId[task.owner]?.name ?? ''}`.toLowerCase().includes(search.toLowerCase()))
   const foldOwner = room?.id ?? owner
   const expanded = all || folds[foldOwner] !== true

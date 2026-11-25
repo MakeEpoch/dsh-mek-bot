@@ -4,20 +4,14 @@
 import { useRef, useSyncExternalStore } from 'react'
 import { call } from '../api.js'
 import { workPhrase } from '../cells.js'
-import { language } from '../i18n.js'
 import { toolState } from '../mark.js'
 import { noteLeft, setUnread, sharedMap, toggleReaction } from '../shared-map.js'
-import { createSource, EMPTY_ROSTER, indexRoster } from '../sources.js'
+import { createSource } from '../sources.js'
 import { STORAGE, migrateStorage } from '../storage.js'
 import { teamActions } from '../team-actions.js'
 import { currentPart } from '../text.js'
 import { registry } from '../themes.js'
 import { openFeed } from '../mek/feed.js'
-
-// Memory news and connector states change without a notice on the feed.
-const CATCH_UP_MS = 15_000
-const READ_AGAIN = new Set(['hello', 'revision', 'live'])
-const NO_WORK = { bots: {}, approvals: [] }
 
 // A selection from a source. The value is kept per snapshot and selector, so React reads
 // one value until the source changes.
@@ -45,20 +39,14 @@ function createBus() {
   }
 }
 
-const setChanged = (source, value) => { if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value) }
-
-export function createTeam() {
+export function createTeam({ roster, activity, work, memoryNews, refresh, error }) {
   migrateStorage()
   const unreadStore = sharedMap(STORAGE.unread)
   const reactionStore = sharedMap(STORAGE.reactions)
   // When each conversation was last left; a visit compares new entries against it.
   const seenStore = sharedMap(STORAGE.seen)
   let seenAt = seenStore.read()
-  const roster = createSource(EMPTY_ROSTER)
   const ui = createSource({ details: null, view: 'details', renaming: false, tab: null, newChat: null, exchange: null, menu: null, voice: null, palette: null, quote: null, settings: null, memory: null, toast: null, signIn: null, renameAgent: null, unread: unreadStore.read(), reactions: reactionStore.read(), visits: {} })
-  const activity = createSource({})
-  const work = createSource(NO_WORK)
-  const memoryNews = createSource({})
   const live = createSource({})
   const cards = createSource({})
   const turnClock = createSource({})
@@ -92,15 +80,6 @@ export function createTeam() {
     setStatus(id, { completionUnread: false })
   }
 
-  let newsKey
-  const noteNews = (next) => {
-    const key = JSON.stringify(next)
-    if (key === newsKey) return
-    const opening = newsKey === undefined
-    newsKey = key
-    memoryNews.set(state => Object.fromEntries(Object.entries(next).map(([id, entry]) => [id,
-      state[id]?.at === entry.at ? state[id] : { ...entry, seen: opening ? 0 : Date.now() }])))
-  }
   const seenKey = id => roster.getSnapshot().byId?.[id]?.id ?? id
   const leaveVisits = (ids) => {
     seenAt = seenStore.update(seen => noteLeft(seen, ids.map(seenKey), Date.now()), seenAt)
@@ -110,29 +89,7 @@ export function createTeam() {
     ui.set(state => (JSON.stringify(state.unread) === JSON.stringify(unread) ? state : { ...state, unread }))
   }
 
-  // Reads can overlap (the feed and a finished action); an older answer never wins.
-  let pulls = 0
-  let applied = 0
-  const pull = async () => {
-    const order = ++pulls
-    const known = roster.getSnapshot()
-    const value = await call('state', { since: known.revision, models: known.modelsKey ?? '', locale: language() })
-    if (order < applied) return
-    applied = order
-    setChanged(activity, value.activity ?? {})
-    setChanged(work, value.work ?? NO_WORK)
-    noteNews(value.memoryNews ?? {})
-    const current = roster.getSnapshot()
-    const changed = {}
-    if (value.connectors !== undefined && JSON.stringify(value.connectors) !== JSON.stringify(current.connectors ?? [])) changed.connectors = value.connectors
-    if (value.capabilityStatuses !== undefined && JSON.stringify(value.capabilityStatuses) !== JSON.stringify(current.capabilityStatuses ?? {})) changed.capabilityStatuses = value.capabilityStatuses
-    if (Object.keys(changed).length > 0 && current.ready) roster.set({ ...current, ...changed })
-    if (value.unchanged || (value.revision === current.revision && value.modelsKey === current.modelsKey)) return
-    // In a window with no visit record yet, everything already there counts as seen.
-    if (Object.keys(seenAt).length === 0) leaveVisits([...value.bots, ...value.rooms].map(entry => entry.id))
-    roster.set(indexRoster(value))
-  }
-  const after = promise => promise.then(async (value) => { await pull().catch(() => {}); return value })
+  const after = promise => promise.then(async value => { await refresh().catch(() => {}); return value })
   const partFor = (id) => {
     const bot = roster.getSnapshot().byId[id]
     return bot ? currentPart(bot) : id
@@ -199,8 +156,6 @@ export function createTeam() {
       actions.noteLive(part, 'tool', doing?.tool ? { label: workPhrase(doing), state: toolState(doing.tool) } : null)
     }
   }
-  roster.subscribe(followWork)
-  work.subscribe(followWork)
 
   const onFeed = (event, data) => {
     if (event === 'message' && data?.sessionId && data.item) {
@@ -221,26 +176,29 @@ export function createTeam() {
   }
 
   const start = () => {
-    let stopped = false
-    const read = () => {
-      void pull().catch((error) => {
-        if (stopped) return
-        console.warn('[ds-bot] state', error)
-        if (!roster.getSnapshot().ready) actions.reportError(error, 'state')
-      })
+    const baseline = () => {
+      const value = roster.getSnapshot()
+      // In a window with no visit record yet, everything already there counts as seen.
+      if (value.ready && Object.keys(seenAt).length === 0) leaveVisits([...value.bots, ...value.rooms].map(entry => entry.id))
+      followWork()
     }
-    read()
-    const closeFeed = openFeed((event, data) => {
-      if (READ_AGAIN.has(event)) read()
-      onFeed(event, data)
-    })
-    const timer = setInterval(read, CATCH_UP_MS)
+    const report = () => {
+      const failure = error.getSnapshot()
+      if (failure && !roster.getSnapshot().ready) actions.reportError(failure, 'state')
+    }
+    const stopRoster = roster.subscribe(baseline)
+    const stopWork = work.subscribe(followWork)
+    const stopError = error.subscribe(report)
+    baseline()
+    report()
+    const closeFeed = openFeed(onFeed)
     const onPageHide = () => leaveVisits(Object.keys(ui.getSnapshot().visits ?? {}))
     window.addEventListener('pagehide', onPageHide)
     return () => {
-      stopped = true
+      stopRoster()
+      stopWork()
+      stopError()
       closeFeed()
-      clearInterval(timer)
       window.removeEventListener('pagehide', onPageHide)
     }
   }
@@ -267,5 +225,5 @@ export function createTeam() {
   }
   // The Session one view shows, as DSH hands it to a view: what was just sent there.
   const sessionHook = sessionId => selector => useSelect(sent, state => selector({ pendingSubmissions: state[sessionId] ?? [] }))
-  return { actions, hooks, sessionHook, chat, start, refresh: pull, roster, ui, shown, work }
+  return { actions, hooks, sessionHook, chat, start, refresh, roster, ui, shown, work, sessions }
 }

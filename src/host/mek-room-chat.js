@@ -6,6 +6,42 @@
 // current one (store.js). The pane therefore reads `sessionOfRoom(room)` — the
 // current part — and pages back through `room.parts`, each page naming the part
 // it came from so the next read continues in the right Session.
+import { parseReplies } from '../shared/group-replies.js'
+import { visibleGroupReply, visibleGroupText } from '../shared/group-task-text.js'
+import { contentText, stripHeader } from '../shared/message-text.js'
+
+const SCAN_PAGES = 4
+
+function visible(item) {
+  if (item.kind === 'post') return visibleGroupText(stripHeader(contentText(item.content)))
+  if (item.kind !== 'group') return true
+  const { replies, broken } = parseReplies(contentText(item.content))
+  return broken || replies.some(visibleGroupReply)
+}
+
+// Find a page of visible history, then probe for an earlier visible page. A
+// bounded scan keeps an explicit continuation when history is still unknown.
+export async function roomChatVisiblePage(rt, roomId, cursor, knownSession, signal) {
+  const start = await roomChatPage(rt, roomId, cursor, signal)
+  if (cursor === undefined && knownSession === start.sessionId) return start
+  let items = start.items.filter(visible)
+  let next = start.cursor
+  for (let pages = 1; next && pages < SCAN_PAGES; pages++) {
+    let page
+    try { page = await roomChatPage(rt, roomId, next, signal) }
+    catch (error) {
+      if (signal?.aborted) throw error
+      // An unavailable older Session must not hide the current page.
+      break
+    }
+    const older = page.items.filter(visible)
+    if (older.length && items.length) return { ...start, items, cursor: next }
+    if (older.length) items = older
+    next = page.cursor
+  }
+  return { ...start, items, cursor: null, searchCursor: next }
+}
+
 export async function roomChatPage(rt, roomId, cursor, signal) {
   const room = rt.roomOf(roomId)
   if (!room) throw Object.assign(new Error('Unknown group chat'), { code: 'bot/not-found' })

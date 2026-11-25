@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { roomChatPage } from '../src/host/mek-room-chat.js'
+import { roomChatPage, roomChatVisiblePage } from '../src/host/mek-room-chat.js'
 
 test('already logged formal member posts remain visible in the durable group pane', async () => {
   const source = { role: 'post', senderSessionId: 'designer', senderName: 'Designer', quiet: true, logged: 41, taskPost: true }
@@ -93,4 +93,50 @@ test('overlapping sequences retain part identity and attachment provenance', asy
   assert.equal(earlier.items[0].imageSessionId, 'earlier')
   assert.notEqual(current.items[0].key, earlier.items[0].key)
   assert.deepEqual([earlier.items[0].part, current.items[0].part], [0, 1])
+})
+
+test('group history skips hidden records and empty parts before showing its only message', async () => {
+  const room = { id: 'old', sessionId: 'current', parts: [{ sessionId: 'old' }, { sessionId: 'middle' }] }
+  const pages = {
+    current: [{ event: { seq: 100, type: 'user/message', data: { source: { role: 'post' }, content: [{ type: 'text', text: '收到' }] } } }],
+    middle: [{ event: { seq: 40, type: 'tool/result', data: { message: {
+      toolCallId: 'relay', content: [{ type: 'text', text: '{"replies":[{"text":"[PASS]"}]}' }],
+    } } } }],
+    old: [{ event: { seq: 1, type: 'user/message', data: { source: { kind: 'user' } } } }],
+  }
+  const reads = []
+  const rt = {
+    roomOf: () => room, sessionOfRoom: value => value.sessionId, roomProgress: new Map(),
+    ctx: { sessionController: { page: async ({ address }) => { reads.push(address.sessionId); return { records: pages[address.sessionId], hasMore: false } } } },
+    displayItems: (_id, events) => events.map(event => ({ kind: 'user', seq: event.seq, text: 'Only message' })),
+  }
+  const page = await roomChatVisiblePage(rt, room.id)
+  assert.deepEqual(reads, ['current', 'middle', 'old'])
+  assert.deepEqual(page.items.map(item => [item.text, item.sessionId]), [['Only message', 'old']])
+  assert.equal(page.sessionId, 'current')
+  assert.equal(page.cursor, null)
+  assert.equal(page.searchCursor, null)
+  await roomChatVisiblePage(rt, room.id, undefined, page.sessionId)
+  assert.deepEqual(reads, ['current', 'middle', 'old', 'current'], 'refresh does not rescan earlier parts')
+})
+
+test('group history probes only four raw pages and keeps a continuation across empty parts', async () => {
+  const room = { id: 'r', sessionId: 'p6', parts: Array.from({ length: 6 }, (_, i) => ({ sessionId: 'p' + i })) }
+  const rt = {
+    roomOf: () => room, sessionOfRoom: value => value.sessionId, roomProgress: new Map(),
+    ctx: { sessionController: { page: async ({ address }) => ({
+      records: ['p0', 'p2'].includes(address.sessionId) ? [{ event: { seq: 1 } }] : [], hasMore: false,
+    }) } },
+    displayItems: sessionId => [{ kind: 'user', text: sessionId }],
+  }
+  const first = await roomChatVisiblePage(rt, room.id)
+  assert.equal(first.items.length, 0)
+  assert.equal(first.cursor, null)
+  assert.deepEqual(first.searchCursor, { part: 2 })
+  const second = await roomChatVisiblePage(rt, room.id, first.searchCursor)
+  assert.deepEqual(second.items.map(item => item.text), ['p2'])
+  assert.deepEqual(second.cursor, { part: 0 })
+  const last = await roomChatVisiblePage(rt, room.id, second.cursor)
+  assert.deepEqual(last.items.map(item => item.text), ['p0'])
+  assert.equal(last.cursor, null)
 })

@@ -1,6 +1,6 @@
 // Client channel: the team view the browser renders, and the POST /api/bot endpoints.
 import { randomUUID } from 'node:crypto'
-import { roomChatPage } from './mek-room-chat.js'
+import { roomChatPage, roomChatVisiblePage } from './mek-room-chat.js'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installBtw } from './btw.js'
 import { install as installSide } from './side.js'
@@ -41,7 +41,7 @@ export function install(rt) {
   // Models come from DSH, not state.json, so a provider added in Harness settings
   // changes the view without a new revision.
   const modelsKey = () => `${rt.cachedCatalog().map(entry => `${entry.ref}${entry.needsKey ? '!' : ''}${entry.reasoning ? `:${JSON.stringify(entry.reasoning)}` : ''}`).join(',')}|${rt.cachedDefault() ?? ''}`
-  const view = () => ({
+  const view = ({ taskSummary = false } = {}) => ({
     revision: state.revision,
     workspaceId: state.workspaceId ?? null,
     // `mainBotId` is the first Main Bot, which the sidebar shows as its tile.
@@ -65,7 +65,7 @@ export function install(rt) {
     privateArchives: rt.archivesView(),
     exchangeTurns: state.exchangeTurns,
     questions: state.questions,
-    ...(rt.mekTasksView ? { tasks: rt.mekTasksView() } : {}),
+    ...(rt.mekTasksView ? { tasks: rt.mekTasksView({ summary: taskSummary }) } : {}),
     ...(rt.mekTeamView ? { mekTeam: rt.mekTeamView() } : {}),
     ...(rt.mekTodosView ? { todos: rt.mekTodosView() } : {}),
     ...(rt.mekTodoSchedulesView ? { todoSchedules: rt.mekTodoSchedulesView() } : {}),
@@ -128,7 +128,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   const READS = new Set(['state', 'models', 'efforts', 'providers', 'provider-models', 'earlier', 'chat', 'run-stats', 'room-progress', 'room-chat', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library'])
-  for (const endpoint of ['mek-task-list', 'mek-todo-list', 'mek-todo-schedule-list', 'mek-activity-list', 'mek-browser-state', 'mek-policy-view', 'mek-knowledge-list', 'mek-workflow-list', 'mek-resource-list']) READS.add(endpoint)
+  for (const endpoint of ['mek-task-list', 'mek-task-detail', 'mek-todo-list', 'mek-todo-schedule-list', 'mek-activity-list', 'mek-browser-state', 'mek-policy-view', 'mek-knowledge-list', 'mek-workflow-list', 'mek-resource-list']) READS.add(endpoint)
   READS.add('image')
   READS.add('mek-wechat-view')
 
@@ -194,7 +194,12 @@ export function install(rt) {
       const readOnly = rt.readOnly()
       if (readOnly !== undefined && !READS.has(endpoint)) return fail(readOnly, 'bot/read-only')
       if (endpoint.startsWith('mek-')) {
-      if (endpoint === 'mek-task-list') { await rt.load(); return ok(rt.mekTaskHistory?.(body) ?? { tasks: [], nextCursor: null }) }
+        if (endpoint === 'mek-task-list') { await rt.load(); return ok(rt.mekTaskHistory?.(body) ?? { tasks: [], nextCursor: null }) }
+        if (endpoint === 'mek-task-detail') {
+          await rt.load()
+          const task = rt.mekTaskView?.(String(body.taskId ?? ''))
+          return task ? ok(task) : fail('Unknown team task', 'bot/not-found')
+        }
         await rt.load()
         const handler = endpoint.startsWith('mek-todo-schedule-') ? rt.mekTodoScheduleAction
           : endpoint.startsWith('mek-wechat-') ? rt.mekWechatAction
@@ -215,11 +220,13 @@ export function install(rt) {
           await rt.catalog()
           await rt.loadSecrets()
           const answer = liveAnswer()
-          if (body.since === state.revision && (body.models === undefined || body.models === modelsKey())) {
+          const taskSummary = body.taskSummary === true
+          const sameRun = !taskSummary || body.live === undefined || (typeof body.live === 'string' && body.live.startsWith(`${liveRun}:`))
+          if (sameRun && body.since === state.revision && (body.models === undefined || body.models === modelsKey())) {
             if (body.live === answer.key) return ok({ revision: state.revision, unchanged: true, liveKey: answer.key })
             return ok({ revision: state.revision, unchanged: true, liveKey: answer.key, ...answer.value })
           }
-          return ok({ ...view(), liveKey: answer.key, ...answer.value })
+          return ok({ ...view({ taskSummary }), liveKey: answer.key, ...answer.value })
         }
         case 'task-cancel':
           await rt.load()
@@ -310,7 +317,9 @@ export function install(rt) {
           return ok(await rt.usageView({ timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined }))
         case 'room-chat':
           await rt.load()
-          return ok(await roomChatPage(rt, String(body.roomId ?? ''), body.cursor, signal))
+          return ok(body.visible === true
+            ? await roomChatVisiblePage(rt, String(body.roomId ?? ''), body.cursor, body.knownSession, signal)
+            : await roomChatPage(rt, String(body.roomId ?? ''), body.cursor, signal))
         case 'room-progress': {
           // Any part id of the group's own Session means the group itself.
           const room = rt.roomOf(body.roomId) ?? rt.roomOf(rt.pastOwners.get(body.roomId)?.roomId)

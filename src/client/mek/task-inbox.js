@@ -1,4 +1,4 @@
-import { conversationTasks, taskFingerprint } from './task-views.js'
+import { conversationTasks, indexTaskInputs, taskFingerprint } from './task-views.js'
 
 const KEY = 'mek-bot:task-inbox:v1'
 export function createTaskInbox(storage, events = globalThis.window) {
@@ -6,26 +6,32 @@ export function createTaskInbox(storage, events = globalThis.window) {
   let broken = false
   const listeners = new Set()
   const read = () => { if (broken) return null; try { const v = JSON.parse(storage?.getItem(KEY)); return v?.version === 1 && v.seen && typeof v.seen === 'object' && !Array.isArray(v.seen) ? v : null } catch { return null } }
-  let saved = read(), entries = new Map(), version = 0
+  let saved = read(), byTarget = new Map(), fingerprints = new WeakMap(), version = 0
   const publish = () => { version++; for (const listener of listeners) listener() }
   const persist = () => { try { storage?.setItem(KEY, JSON.stringify(saved)) } catch { broken = true } }
+  const fingerprintFor = entry => {
+    if (!fingerprints.has(entry)) fingerprints.set(entry, taskFingerprint(entry))
+    return fingerprints.get(entry)
+  }
   const update = (roster, nativeTodos = false) => {
     if (!roster.ready) return
-    entries = new Map()
+    byTarget = new Map()
+    fingerprints = new WeakMap()
+    const inputs = indexTaskInputs(roster)
     for (const subject of [...roster.bots, ...roster.rooms]) {
-      const view = conversationTasks(roster, subject.id)
+      const view = conversationTasks(roster, subject.id, inputs)
       const plans = nativeTodos && !roster.roomsById[subject.id] ? [] : view.plans
-      for (const entry of [...plans, ...view.tasks]) entries.set(entry.key, entry)
+      byTarget.set(subject.id, plans.concat(view.tasks))
     }
     if (!saved) {
       // An upgrade is not a stream of new tasks. Baseline only this first view;
       // records arriving later remain unread across refreshes.
-      saved = { version: 1, seen: Object.fromEntries([...entries].map(([key, entry]) => [key, taskFingerprint(entry)])) }
+      saved = { version: 1, seen: Object.fromEntries([...byTarget.values()].flat().map(entry => [entry.key, fingerprintFor(entry)])) }
       persist()
     }
     publish()
   }
-  const unread = entry => !!saved && saved.seen[entry.key] !== taskFingerprint(entry)
+  const unread = entry => !!saved && saved.seen[entry.key] !== fingerprintFor(entry)
   const acknowledge = entry => {
     if (!saved) return
     const fingerprint = taskFingerprint(entry)
@@ -40,7 +46,7 @@ export function createTaskInbox(storage, events = globalThis.window) {
   const onStorage = event => { if (event.key === KEY) { saved = read() ?? saved; publish() } }
   return {
     update, unread, acknowledge,
-    has: (target, bucket) => [...entries.values()].some(entry => entry.target === target && (!bucket || entry.bucket === bucket) && unread(entry)),
+    has: (target, bucket) => byTarget.get(target)?.some(entry => (!bucket || entry.bucket === bucket) && unread(entry)) ?? false,
     getSnapshot: () => version,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     start: () => { events?.addEventListener('storage', onStorage); return () => { events?.removeEventListener('storage', onStorage); listeners.clear() } },

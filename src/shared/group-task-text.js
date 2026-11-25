@@ -1,3 +1,6 @@
+export const visibleGroupText = text => Boolean(text?.trim()) && !isGroupAcknowledgement(text) && !isLegacyTaskReminder(text)
+export const visibleGroupReply = reply => reply.kind !== undefined || visibleGroupText(reply.text)
+
 export function isGroupAcknowledgement(text) {
   return /^\s*(?:\[\s*pass\s*\]|pass|收到|明白|好的|了解|acknowledged|got it|understood)[.。!！]?\s*$/i.test(text ?? '')
 }

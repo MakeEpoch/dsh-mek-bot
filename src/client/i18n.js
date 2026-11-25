@@ -681,6 +681,7 @@ const ZH = {
   'Loading earlier messages…': '正在加载更早的消息…',
   'Couldn’t load earlier messages · Retry': '更早的消息没加载出来 · 重试',
   'Load earlier': '加载更早的消息',
+  'Find earlier messages': '查找更早的消息',
   '1 image': '1 张图片',
   '{count} images': '{count} 张图片',
   'Replies from': '群聊回复：',

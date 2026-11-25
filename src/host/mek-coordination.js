@@ -1,5 +1,6 @@
 // MakeEpoch task ownership. Upstream still executes and aggregates the handoff tree;
 // this adapter keeps questions open and gives the original contact the review.
+import { taskFingerprint } from '../shared/task-fingerprint.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerTeamTool } from './team-registration.js'
@@ -1395,7 +1396,16 @@ export function install(rt) {
     const last = page.at(-1)
     return { tasks: page.map(root => taskView(root)), nextCursor: roots.length > limit ? Buffer.from(JSON.stringify([last.updatedAt, last.id])).toString('base64url') : null }
   }
-  rt.mekTasksView = () => Object.values(data().roots).sort((a, b) => Number(final(a)) - Number(final(b)) || b.updatedAt - a.updatedAt).filter((root, index) => !final(root) || index < 40).map(root => taskView(root))
+  rt.mekTasksView = ({ summary = false } = {}) => Object.values(data().roots)
+    .sort((a, b) => Number(final(a)) - Number(final(b)) || b.updatedAt - a.updatedAt)
+    .filter((root, index) => !final(root) || index < 40).map(root => {
+      const task = taskView(root)
+      if (!summary) return task
+      const { id, owner, title, status, createdAt, updatedAt, originSessionId } = task
+      const roomIds = [...new Set(task.work.flatMap(work => [work.fromRoom, work.room]).filter(Boolean))]
+      return { id, owner, title, status, createdAt, updatedAt, originSessionId, roomIds,
+        inboxFingerprint: taskFingerprint({ kind: 'legacy', record: task }) }
+    })
   rt.mekApprovalOwner = sessionId => {
     const ids = current(sessionId)
     const root = ids.length === 1 ? rootOf(ids[0]) : undefined

@@ -1,8 +1,5 @@
 import { noticeApprovals } from '../approval-notices.js'
 import { copy } from './copy.js'
-import { call } from '../api.js'
-import { createSource, EMPTY_ROSTER, indexRoster } from '../sources.js'
-import { openFeed } from './feed.js'
 
 export function watchNativeNotices(team, { notifyClass = globalThis.Notification, storage = globalThis.sessionStorage, since = Date.now(), shownSession = () => team.shown.getSnapshot(), show = id => team.actions.openSession(id) } = {}) {
   const stopApprovals = noticeApprovals({ work: team.work, roster: team.roster, shownSession, openSession: show, since })
@@ -25,30 +22,4 @@ export function watchNativeNotices(team, { notifyClass = globalThis.Notification
   }
   const stop = team.roster.subscribe(sync); sync()
   return () => { stop(); stopApprovals(); for (const note of notes) note.close() }
-}
-
-// Keep notices alive when the main pane shows a DSH conversation. This observer
-// reads the plugin's existing authenticated state/feed and never creates work.
-export function startNativeNotices({ show, shownSession = () => null }) {
-  const roster = createSource(EMPTY_ROSTER)
-  const work = createSource({ approvals: [] })
-  const stopNotices = watchNativeNotices({ roster, work }, { show, shownSession })
-  let stopped = false
-  let pending = null
-  const refresh = async () => {
-    if (stopped || pending) return
-    const controller = new AbortController(); pending = controller
-    try {
-      const value = await call('state', { since: roster.getSnapshot().revision, models: roster.getSnapshot().modelsKey ?? '' }, controller.signal)
-      if (stopped) return
-      if (Array.isArray(value.bots)) roster.set(indexRoster(value))
-      else if (value.mekTeam) roster.set({ ...roster.getSnapshot(), mekTeam: value.mekTeam })
-      work.set(value.work ?? { approvals: [] })
-    } catch { /* The feed reconnects; a missed notice never changes task state. */ }
-    finally { if (pending === controller) pending = null }
-  }
-  const stopFeed = openFeed(event => { if (['hello', 'revision', 'live'].includes(event)) void refresh() })
-  const timer = setInterval(() => void refresh(), 15_000)
-  void refresh()
-  return () => { stopped = true; pending?.abort(); clearInterval(timer); stopFeed(); stopNotices() }
 }
