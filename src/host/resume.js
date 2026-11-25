@@ -329,6 +329,7 @@ export function install(rt) {
     if (trigger === undefined) return
     const workId = rt.workOf(trigger)
     if (!rt.ownsWork(record.botId, workId)) return
+    if (rt.mekDecisionTurnPaused?.(workId, trigger)) return
     const exchangeId = trigger.exchangeId
     const asker = rt.workAsker(workId)
     const sender = asker?.senderSessionId

@@ -552,6 +552,36 @@ const groupTeam = () => {
   return team
 }
 
+test('an answer queued before the asking group turn ends keeps the same assignment open', async t => {
+  const h = await host(t, undefined, groupTeam())
+  h.begin('a')
+  await h.tool('a', 'post_to_group', { group: 'Review group', message: '@Tester Check the timestamp.', delivery: 'queue' })
+  h.end('a')
+  h.take('gc')
+  const work = task(h).work.find(item => item.to === 'c')
+  await ask(h, 'gc', 'Should this show minutes or seconds?')
+  h.take('a')
+  await h.tool('a', 'answer_bot_question', { question_id: task(h).decisions[0].id, answer: 'Use minutes.' })
+  h.end('a')
+  const continuation = h.agentOf('gc').calls.at(-1)
+  assert.equal(continuation.source.work, work.id)
+  await assert.rejects(h.tool('gc', 'report_bot_task', { status: 'completed', summary: 'Premature result.', evidence: 'Only the layout was verified.' }), /Report from the resumed turn/)
+  const trigger = h.rt.live.get('gc').info
+  await h.rt.reconcileEnded('gc', { botId: 'c', trigger }, { reason: { kind: 'completed' } })
+  assert.equal(task(h).work.find(item => item.id === work.id).status, 'queued')
+  h.end('gc', 'The layout is ready. The requested format is still pending.')
+  assert.equal(task(h).work.find(item => item.id === work.id).status, 'queued')
+  assert.equal(task(h).work.find(item => !item.to).resultAt, undefined)
+  h.take('gc')
+  await h.tool('gc', 'report_bot_task', { status: 'completed', summary: 'Verified the hours and minutes.', evidence: 'Checked the exact rendered value.' })
+  h.end('gc', 'Verified the hours and minutes.')
+  await settled(() => h.agentOf('a').calls.some(message => message.source.role === 'reply'))
+  const replies = h.agentOf('a').calls.filter(message => message.source.role === 'reply')
+  assert.equal(replies.length, 1)
+  assert.match(contentOf(replies[0]), /Verified the hours and minutes/)
+  assert.equal(task(h).work.filter(item => item.to === 'c').length, 1)
+})
+
 test('a shared Timeline retries its write on the original group session without replaying the assignment', async t => {
   const h = await host(t, undefined, groupTeam())
   const writes = []

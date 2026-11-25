@@ -413,6 +413,10 @@ export function install(rt) {
   }
 
   rt.mekSuspended = id => ['waiting_decision', 'waiting_secret', 'waiting_browser'].includes(workOf(id)?.status)
+  // An answer can advance the work to queued before the asking turn ends.
+  // Its exchange still belongs to the pause. Each resume has a fresh exchange.
+  rt.mekDecisionTurnPaused = (id, source) => source?.exchangeId !== undefined
+    && Object.values(data().decisions).some(decision => decision.workId === id && decision.pausedExchangeId === source.exchangeId)
   rt.mekFailWork = (id, status) => {
     const work = workOf(id)
     if (work && work.status !== 'abandoned') { work.outcome = status; work.failureReason = status; changed() }
@@ -614,7 +618,8 @@ export function install(rt) {
     const work = workOf(rt.workOf(record.trigger))
     if (!work) return false
     const root = rootOf(work.rootId)
-    if (final(root) || work.resultAt || work.status === 'abandoned' || rt.mekSuspended(work.id)) return true
+    if (final(root) || work.resultAt || work.status === 'abandoned' || rt.mekSuspended(work.id)
+      || rt.mekDecisionTurnPaused(work.id, record.trigger)) return true
     const prior = own(data().outbox, work.restartResumeId)
     if (prior && prior.status !== 'taken') return true
     if (record.resumed || prior) {
@@ -852,16 +857,20 @@ export function install(rt) {
   }
 
   rt.mekQuestion = async (args, exec, view) => {
-    const work = activeWork(exec.agent?.id)
+    const sessionId = exec.agent?.id
+    const work = activeWork(sessionId)
     if (!work) return undefined
     const root = rootOf(work.rootId)
     if (!root || final(root)) refuse('This task has ended; do not ask a question for it.')
     if (!rt.botOf(root.owner)) refuse('The task owner no longer exists. Report the task as blocked.')
     const pending = Object.values(data().decisions).find(item => item.workId === work.id && item.status === 'open')
     if (pending) { exec.concludeTurn?.(); return `Decision ${pending.id} is already waiting for the task owner. The task remains open.` }
+    const source = rt.live.get(sessionId)?.info
+    if (rt.mekDecisionTurnPaused(work.id, source)) refuse('This turn already paused for a decision. Continue from the queued resume.')
     const question = view ? `${view.title}\n${JSON.stringify(view.view)}` : String(args.question ?? '').trim()
     if (!question) refuse('Write the question first.')
-    const decision = { id: randomUUID(), rootId: root.id, workId: work.id, owner: root.owner, worker: work.to, question, ...(view ? { view } : { options: args.options ?? [], detail: args.detail ?? '' }), status: 'open', createdAt: Date.now() }
+    const decision = { id: randomUUID(), rootId: root.id, workId: work.id, owner: root.owner, worker: work.to, question,
+      pausedExchangeId: source?.exchangeId, ...(view ? { view } : { options: args.options ?? [], detail: args.detail ?? '' }), status: 'open', createdAt: Date.now() }
     data().decisions[decision.id] = decision
     work.status = 'waiting_decision'
     root.status = 'needs_decision'
@@ -1046,6 +1055,10 @@ export function install(rt) {
     const work = workOf(decision.workId)
     if (!own(state.works, work.id)) refuse('The delegated work is no longer open.')
     rt.mekPolicyGuard?.({ root, action: 'resume', work })
+    if (decision.pausedExchangeId === undefined) {
+      const source = rt.live.get(work.sessionId ?? rt.chatOf(work.to))?.info
+      if (rt.workOf(source) === work.id) decision.pausedExchangeId = source.exchangeId
+    }
     decision.status = 'answered'
     decision.answer = String(answer)
     work.status = 'queued'
@@ -1069,6 +1082,7 @@ export function install(rt) {
       refuse(ordinaryGroup ? 'No active delegated work in this turn. This is an ordinary group reply: write your result in the group; its caller receives substantive results automatically. report_bot_task is for tracked delegations created with message_bot or post_to_group.' : 'No active delegated work in this turn.')
     }
     if (work.status === 'waiting_decision') refuse('A question is still open; this task cannot finish yet.')
+    if (rt.mekDecisionTurnPaused(work.id, rt.live.get(exec.agent?.id)?.info)) refuse('This turn paused for an owner decision. Report from the resumed turn.')
     if (!['completed', 'blocked', 'failed'].includes(args.status) || !String(args.summary ?? '').trim() || !String(args.evidence ?? '').trim()) refuse('Give a valid status, concrete summary, and verification evidence.')
     work.sourceSessionId = exec.agent?.id
     work.report = { sourceSessionId: exec.agent?.id, status: args.status, summary: String(args.summary), evidence: String(args.evidence), artifacts: (args.artifacts ?? []).map(String) }

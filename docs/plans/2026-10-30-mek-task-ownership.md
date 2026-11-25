@@ -8,6 +8,8 @@ The Bot originally contacted by the user owns the task. A new direct turn does n
 
 Each delegated attempt keeps the upstream exchange identity. A resumed question uses a fresh delivery identity with the same upstream work identity, so repeated questions cannot collide. Revision attempts have new exchanges linked to the same root and previous attempt. The owner checks returned results and explicitly accepts the root; open work, questions, failed outcomes and uncertain deliveries prevent acceptance. Cancellation invalidates decisions and removes matching queued work, without stopping unrelated direct turns in the worker's long-lived session.
 
+Each decision retains the exchange that paused for it. An answer may queue the continuation while the asking turn is still ending. The asking turn retains its progress and does not settle the work, even after the status becomes queued or when the old turn is reconciled after a restart. The new turn on the resume exchange continues the same assignment and returns its result through the original owner route.
+
 ## Persistence and seams
 
 `src/host/mek-coordination.js` is installed by `mek.js` after the upstream runtime. It wraps handoff creation/closure and result delivery, registers task tools and supplies stable prompt rules. Small optional hooks cover question/view/credential routing, turn completion, restart reconciliation, approval presentation and the existing authenticated channel. The client adds only a native task summary and reuses existing approval/credential cards. There is no iframe, DSH patch, global DOM replacement or production source link.

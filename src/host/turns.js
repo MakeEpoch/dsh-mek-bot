@@ -1150,6 +1150,7 @@ export function install(rt) {
         const finish = (source, reply, presentation) => {
           const work = rt.workOf?.(source)
           if (!rt.ownsWork?.(rt.selfOf(id), work)) return answer(source, reply)
+          if (rt.mekDecisionTurnPaused?.(work, source)) return rt.holdWork(work, reply)
           const asker = rt.workAsker(work)
           if (failure !== undefined || reason?.kind === 'aborted') {
             rt.mekFailWork?.(work, failure ? 'failed' : 'blocked')
