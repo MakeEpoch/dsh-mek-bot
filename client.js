@@ -20887,7 +20887,7 @@ function TeamSidebar(props) {
   }, [roster, updated, props.includeEntry]);
   const main = roster.byId[roster.mainBotId];
   useListGlide(listRef, wideContent, order.map((entry) => entry.item.id).join(","));
-  useLandOnMainBot(roster, useSessions, actions);
+  useLandOnMainBot(roster, useSessions, actions, navigation);
   useReportReady(roster.ready, roster);
   const openWidth = drag?.width ?? frameSnap.sidebarWidth;
   const ourWidth = shown === "rail" ? RAIL_WIDTH : openWidth;
@@ -21553,7 +21553,7 @@ function glideOnto(mark, from) {
   glide.finished.then(land, land);
   setTimeout(land, timing.delay + GLIDE_MS + 500);
 }
-function useLandOnMainBot(roster, useSessions, actions) {
+function useLandOnMainBot(roster, useSessions, actions, navigation) {
   const mainView = useSessions((list) => {
     const row = Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0);
     return row ? `${row.id}|${row.blank ? 1 : 0}` : "";
@@ -21571,7 +21571,7 @@ function useLandOnMainBot(roster, useSessions, actions) {
     const room2 = id === "" ? void 0 : roster.roomsById[id];
     if (room2 !== void 0) {
       lastBot.current = null;
-      if ((room2.sessionId ?? room2.id) !== id) actions.openSession(room2.id);
+      if (!navigation && (room2.sessionId ?? room2.id) !== id) actions.openSession(room2.id);
       return void 0;
     }
     if (id !== "" && ((actions.isAgentSession?.(id) ?? roster.agentOf[id] !== void 0) || blank3 !== "1")) {
@@ -21581,7 +21581,7 @@ function useLandOnMainBot(roster, useSessions, actions) {
     const last = lastBot.current;
     const timer = setTimeout(() => actions.landOn(roster.mainBotId, last), last ? 0 : 400);
     return () => clearTimeout(timer);
-  }, [mainView, roster]);
+  }, [mainView, roster, navigation]);
 }
 function FooterAccount(props) {
   const seated = props.useUi((value) => value.accountSeated === true);

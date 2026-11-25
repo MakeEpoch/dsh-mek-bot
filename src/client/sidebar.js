@@ -348,7 +348,7 @@ export function TeamSidebar(props) {
   }, [roster, updated, props.includeEntry])
   const main = roster.byId[roster.mainBotId]
   useListGlide(listRef, wideContent, order.map(entry => entry.item.id).join(','))
-  useLandOnMainBot(roster, useSessions, actions)
+  useLandOnMainBot(roster, useSessions, actions, navigation)
   useReportReady(roster.ready, roster)
 
   // Our column pushes the conversation over by what it takes beyond the shell's
@@ -1002,7 +1002,7 @@ function glideOnto(mark, from) {
 // The view always lands on a Bot rather than an empty New Session page.
 // When a Bot's chat moves on to a fresh part, the shell clears the view of the part
 // it archived; the chat then goes on in the Bot's current part instead.
-function useLandOnMainBot(roster, useSessions, actions) {
+function useLandOnMainBot(roster, useSessions, actions, navigation) {
   const mainView = useSessions((list) => {
     const row = Object.values(list.byId).find(session => (session?.retainedBy?.mainView ?? 0) > 0)
     return row ? `${row.id}|${row.blank ? 1 : 0}` : ''
@@ -1022,7 +1022,9 @@ function useLandOnMainBot(roster, useSessions, actions) {
     const room = id === '' ? undefined : roster.roomsById[id]
     if (room !== undefined) {
       lastBot.current = null
-      if ((room.sessionId ?? room.id) !== id) actions.openSession(room.id)
+      // Embedded navigation reads the whole group by its stable id. A new
+      // physical Session part does not require selecting the current group again.
+      if (!navigation && (room.sessionId ?? room.id) !== id) actions.openSession(room.id)
       return undefined
     }
     // A DSH Agent Session, blank or not, is a real destination: it stays.
@@ -1033,7 +1035,7 @@ function useLandOnMainBot(roster, useSessions, actions) {
     const last = lastBot.current
     const timer = setTimeout(() => actions.landOn(roster.mainBotId, last), last ? 0 : 400)
     return () => clearTimeout(timer)
-  }, [mainView, roster])
+  }, [mainView, roster, navigation])
 }
 
 export function FooterAccount(props) {
