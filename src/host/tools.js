@@ -20,7 +20,7 @@ const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
 const CODEX_TOOL = 'subagent_codex'
 // DSH's delegation tools start child agents the user cannot watch or stop, and they
 // end with the conversation part that started them; Bots hand work to other Bots.
-const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph']
+const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_claude_code', 'subagent_oar', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph']
 // restrict() refuses a whole list when one name is registered in the Agent's own
 // scope, so each group is masked on its own.
 const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]
@@ -963,9 +963,10 @@ export function install(rt) {
     if (typeof dispose === 'function') held.disposers.push(dispose)
   }
 
-  // restrict() throws on a name this profile does not serve.
+  // Older registries reject unknown names in deny lists.
   const maskHiddenTools = (agent, held, served) => {
-    const groups = HIDDEN_TOOL_GROUPS.map(group => group.filter(name => served.has(name))).filter(group => group.length > 0)
+    const groups = served === undefined ? HIDDEN_TOOL_GROUPS
+      : HIDDEN_TOOL_GROUPS.map(group => group.filter(name => served.has(name))).filter(group => group.length > 0)
     if (groups.length === 0) return
     // Marked after one attempt even when a group fails, so a profile that can
     // never mask it is not re-masked on every resolve.
@@ -1020,9 +1021,11 @@ export function install(rt) {
     }
     const needCodexMask = !codexAllowed && !held.liftCodexMask
     if (held.restricted === true && !needCodexMask) return
-    const served = new Set(ctx.tools.schemas(agent).map(schema => schema.name))
+    // DSH alpha.3 lets a scope deny tools before they are registered. Its
+    // getAll() lists model entries, so a PTC root only exposes run_code there.
+    const served = typeof ctx.tools.schemas === 'function' ? new Set(ctx.tools.schemas(agent).map(schema => schema.name)) : undefined
     // The optional DSH provider can be enabled after this Agent was created.
-    if (needCodexMask && served.has(CODEX_TOOL)) {
+    if (needCodexMask && (served === undefined || served.has(CODEX_TOOL))) {
       try { held.liftCodexMask = agent.ctx.tools.restrict({ deny: [CODEX_TOOL] }) } catch { /* the assembly and guard still apply */ }
     }
     if (held.restricted !== true) maskHiddenTools(agent, held, served)

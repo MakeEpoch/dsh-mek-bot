@@ -4,7 +4,7 @@ import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Config } from '../config.ts'
 import type { TaskRequester } from './actions.ts'
 import { TimelinePanel } from './Panel.tsx'

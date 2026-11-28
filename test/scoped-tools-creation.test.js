@@ -232,6 +232,18 @@ test('a Bot made without a model has the scoped tools before its first step', as
   assert.ok(denied(host, id), 'the blocking question tool is denied')
 })
 
+test('DSH alpha.3 masks inherited tools even when its model sees only the PTC entry', async t => {
+  const host = start()
+  t.after(host.stop)
+  delete host.ctx.tools.schemas
+  host.ctx.tools.getAll = () => [{ name: 'run_code' }]
+  const created = await host.call('create-bot', { name: 'Scoped PTC worker' })
+  assert.equal(created.ok, true)
+  const id = created.value.id
+  const deniedTools = host.restricted.filter(entry => entry.sessionId === id).flatMap(entry => entry.deny)
+  for (const name of [...HIDDEN, 'subagent_oar', 'subagent_codex']) assert.ok(deniedTools.includes(name), name)
+})
+
 test('a group Session made for a member has the scoped tools before its first step', async (t) => {
   const host = start()
   t.after(host.stop)

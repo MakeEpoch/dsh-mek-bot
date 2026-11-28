@@ -35,7 +35,7 @@ Bot 详情中的“当前会话权限”读取 DSH 实际权限；点击“在 D
 
 ## 启用 Bot 内嵌时间线
 
-从 `0.2.15` 起，组合包安装两个具名组件 `dsh-mek-bot` 和 `dsh-mek-bot-timeline`。启动组合包时，兼容的 DSH profile 默认启用两项。Timeline 派生自官方 `0.2.3-alpha.2`，已在同版本 DSH 验证。如果旧配置显式关闭了 `mek-timeline`，可以打开该组件开关或移除其 `disabled: true` 配置。旧配置若在这个 ID 下写有 `name: file://…`，将其改为 `name: dsh-mek-bot-timeline` 或移除该行。
+从 `0.2.15` 起，组合包安装两个具名组件 `dsh-mek-bot` 和 `dsh-mek-bot-timeline`。启动组合包时，兼容的 DSH profile 默认启用两项。内嵌 Timeline 基于官方 `0.2.3-alpha.3`。更新包含报告卡片的子报告入口及暂停、继续时的确认状态。如果旧配置显式关闭了 `mek-timeline`，可以打开该组件开关或移除其 `disabled: true` 配置。旧配置若在这个 ID 下写有 `name: file://…`，将其改为 `name: dsh-mek-bot-timeline` 或移除该行。
 
 如果启动时官方 Timeline 正在启用，Bot 的「待办」和组合包详情会提示切换。官方组件继续工作，MEK 延迟加载时间线工具与原生面板。在插件管理器关闭官方 Timeline 后重启 DSH，即可在 Bot 内查看已有任务树。
 

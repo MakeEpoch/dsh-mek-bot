@@ -11,11 +11,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { bundleTimeline } from './build-timeline.mjs'
+import { bundleTimeline, clientRequire, primitives } from './build-timeline.mjs'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const OUTPUT = join(PLUGIN, 'client.js')
-const PLATFORM_MODULES = ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives']
+const PLATFORM_MODULES = ['react', 'react-dom', primitives]
 
 export async function bundleClient() {
   const result = await build({
@@ -57,7 +57,8 @@ export async function bundleClient() {
     '// Generated from src/client by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
     'window.__ModuleLoader__.load({',
     '  id: \'dsh-mek-bot\',',
-    '  factory: (require) => {',
+    '  factory: (loadModule) => {',
+    clientRequire,
     'const module = { exports: {} }',
     result.outputFiles[0].text.trimEnd(),
     // The loader gets a plain exports object tagged as a module, as the tsdown preset

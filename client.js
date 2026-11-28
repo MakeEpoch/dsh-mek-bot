@@ -1,7 +1,13 @@
 // Generated from src/client by `npm run build` (scripts/build-client.mjs). Do not edit by hand.
 window.__ModuleLoader__.load({
   id: 'dsh-mek-bot',
-  factory: (require) => {
+  factory: (loadModule) => {
+const require = id => {
+  if (id !== '@deepseek-ai/dsh-client-ui-primitives' && id !== '@deepseek-ai/dsh-client-ui-primitives/client') return loadModule(id)
+  let primitives
+  try { primitives = loadModule('@deepseek-ai/dsh-client-ui-primitives/client') } catch {}
+  return primitives ?? loadModule('@deepseek-ai/dsh-client-ui-primitives')
+}
 const module = { exports: {} }
 var __create = Object.create;
 var __defProp = Object.defineProperty;

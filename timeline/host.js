@@ -2173,24 +2173,27 @@ function installReports(ctx, config, storage, owns) {
 }
 
 // timeline/src/guidance.ts
-import { scopeParentOf as scopeParentOf2 } from "@deepseek-ai/dsh-scope";
+import { scopeParentOf } from "@deepseek-ai/dsh-scope";
 
 // timeline/src/delegation.ts
-import assert2 from "node:assert/strict";
-import { scopeOf, scopeParentOf } from "@deepseek-ai/dsh-scope";
+import { scopeChainOf, scopeOf, scopeTarget } from "@deepseek-ai/dsh-scope";
 var planningTools = ["timeline_tree", "timeline_tasks", "timeline_pull", "timeline_read", "timeline_reply"];
 function isWorker(agent) {
   return agent?.session.header.origin === "subagent";
 }
 function planningOwner(ctx) {
-  const definition = ctx.tools.get("timeline_tree", scopeOf(ctx));
-  assert2(definition !== void 0, "Timeline must register its planning tools first");
+  const own = { scope: scopeOf(ctx) };
+  ctx.on("timeline/installation", (installations) => {
+    installations.push(own);
+  });
   return (agent) => {
-    if (!isWorker(agent)) return ctx.tools.get("timeline_tree", agent) === definition;
-    for (let parent = scopeParentOf(agent); ; parent = scopeParentOf(parent)) {
-      const inherited = ctx.tools.get("timeline_tree", parent);
-      if (inherited !== void 0 || parent === void 0) return inherited === definition;
+    const installations = [];
+    ctx.emit(scopeTarget(agent, agent), "timeline/installation", installations);
+    for (const scope of [...scopeChainOf(agent), void 0]) {
+      const nearest = installations.find((installation) => installation.scope === scope);
+      if (nearest !== void 0) return nearest === own;
     }
+    return false;
   };
 }
 function delegationContext(ctx, agent, storage) {
@@ -2366,9 +2369,8 @@ ${taskLanguageInstruction(language)}`;
         masks.delete(agent);
       }
       for (const agent of ctx.agents.list()) {
-        if (!owns(agent) || !storage.available(agent.session)) continue;
-        if (masks.has(agent) || ctx.tools.get("todo_write", agent) === void 0) continue;
-        if (ctx.tools.get("todo_write", scopeParentOf2(agent)) === void 0) continue;
+        if (!owns(agent) || !storage.available(agent.session) || masks.has(agent)) continue;
+        if ("schemas" in ctx.tools && ctx.tools.get("todo_write", scopeParentOf(agent)) === void 0) continue;
         masks.set(agent, agent.ctx.tools.restrict({ deny: ["todo_write"] }));
       }
     } finally {
@@ -2512,7 +2514,7 @@ Eligible prioritized tasks: ${JSON.stringify(prioritizedTasks(storage.stateOf(se
 }
 
 // timeline/src/storage.ts
-import assert3 from "node:assert/strict";
+import assert2 from "node:assert/strict";
 import { createHash as createHash2 } from "node:crypto";
 import { Service } from "@deepseek-ai/cordis";
 import { appendPluginRecord } from "@deepseek-ai/dsh-session";
@@ -2791,7 +2793,7 @@ var editResponseSchema = z7.discriminatedUnion("action", [
 function changesUrgentPriority(previous, next, change) {
   const before = previous.view.trees.find((tree) => tree.id === change.treeId);
   const after = next.view.trees.find((tree) => tree.id === change.treeId);
-  assert3(before !== void 0 && after !== void 0);
+  assert2(before !== void 0 && after !== void 0);
   if (change.priority === "P0" || before.tasks.find((task2) => task2.id === change.taskId)?.priority === "P0") return true;
   return prioritiesOf(before.tasks).get(change.taskId) === "P0" !== (prioritiesOf(after.tasks).get(change.taskId) === "P0");
 }
@@ -2966,7 +2968,7 @@ var TimelineStorage = class extends Service {
       };
       return existing === void 0 ? { version: 1, sessionId: session.id, annotation: saved } : void 0;
     });
-    assert3(saved !== void 0 && context !== void 0, "Timeline annotation was not saved");
+    assert2(saved !== void 0 && context !== void 0, "Timeline annotation was not saved");
     return { action: "annotate", annotation: saved, context };
   }
   async transfer(agent, request, signal) {
@@ -3026,7 +3028,7 @@ var TimelineStorage = class extends Service {
       const state = this.stateOf(session);
       const call = state.calls.find((item) => item.id === request.id);
       const tree = state.view.trees.find((item) => item.id === id2);
-      assert3(call !== void 0 && tree !== void 0, "Timeline import was not published");
+      assert2(call !== void 0 && tree !== void 0, "Timeline import was not published");
       const continuation = request.continue ? call.continuation : void 0;
       let notified = false;
       if (continuation !== void 0) {
@@ -3097,7 +3099,7 @@ var TimelineStorage = class extends Service {
       update.dispatch = true;
       return { version: 1, sessionId: session.id, annotation: saved };
     });
-    assert3(saved !== void 0, "Timeline request was not saved");
+    assert2(saved !== void 0, "Timeline request was not saved");
     const id2 = saved.id;
     const current = this.stateOf(session).view.annotations.find((item) => item.id === id2);
     return {

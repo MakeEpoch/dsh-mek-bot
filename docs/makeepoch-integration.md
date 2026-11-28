@@ -30,6 +30,8 @@ Embedded group navigation keeps the group ID selected when its underlying Sessio
 
 `mek.js` wraps upstream `index.js`. Team state defaults to `DSH_HOME/mek-bot`. `team-registration.js` uses DSH 0.2.2's tool admission condition for team sessions; ordinary DSH sessions do not receive team tools. Optional browser tools use the same seam. `autoGreet: false` avoids automatic model greetings, and downstream automatic update checking is disabled.
 
+On DSH alpha.3, scoped deny rules can register before an inherited tool appears. The Bot registers those rules directly so startup and task recovery do not depend on the retired `tools.schemas()` API. The registry's model-facing list can contain only `run_code` in PTC mode. Older hosts still enumerate available names before adding their deny rules. The web bundles resolve DSH UI primitives from the alpha.3 client entry with a fallback for earlier hosts.
+
 During an in-place plugin reload, the runtime rebuilds activity from the live DSH agent registry and restores surviving turn records from `inflight.json`. Owned agents regain their core and downstream tools after extension setup. The surviving turn keeps its original delegation route, and a later request gets its own reply.
 
 Unloading the policy marks in-flight model usage incomplete and in-flight resource leases stale and uncertain. Completion callbacks from that policy instance let the DSH result through after its state lock has been released.
@@ -46,7 +48,7 @@ Uninstalling leaves team state and DSH history in place. Native visual scoping i
 
 ### Native personal plans
 
-The root package registers Bot and `dsh-mek-bot-timeline` by package name. The Timeline workspace is a bundled dependency at the same version and provides its own display metadata. From 0.2.16, the GitHub version tag points at a child of the source commit containing the regular Timeline package files from the npm release archive. GitHub tag installs read that Git archive. The npm release archive and the tag therefore deliver the same named dependency. Build and validate both forms with the [release checklist](dev/release-checklist.md). Timeline starts by default on a compatible DSH profile and is built from the MIT-licensed DSH Timeline `0.2.3-alpha.2`.
+The root package registers Bot and `dsh-mek-bot-timeline` by package name. The Timeline workspace is a bundled dependency at the same version and provides its own display metadata. From 0.2.16, the GitHub version tag points at a child of the source commit containing the regular Timeline package files from the npm release archive. GitHub tag installs read that Git archive. The npm release archive and the tag therefore deliver the same named dependency. Build and validate both forms with the [release checklist](dev/release-checklist.md). Timeline starts by default on a compatible DSH profile and is built from the MIT-licensed DSH Timeline `0.2.3-alpha.3`.
 
 On startup with official or standalone Timeline enabled, MEK Timeline serves an activation status for the switch prompt. It leaves the shared projection, tools, native tab registrations and edit channel with the existing plugin. The browser waits for that status before mounting the Timeline UI or showing the prompt. The switch is applied on restart. See [configuration](configuration.md#启用-bot-内嵌时间线).
 

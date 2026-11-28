@@ -1,7 +1,13 @@
 // Generated from timeline/src by npm run build.
 window.__ModuleLoader__.load({
   id: 'dsh-mek-bot-timeline',
-  factory: require => {
+  factory: loadModule => {
+    const require = id => {
+  if (id !== '@deepseek-ai/dsh-client-ui-primitives' && id !== '@deepseek-ai/dsh-client-ui-primitives/client') return loadModule(id)
+  let primitives
+  try { primitives = loadModule('@deepseek-ai/dsh-client-ui-primitives/client') } catch {}
+  return primitives ?? loadModule('@deepseek-ai/dsh-client-ui-primitives')
+}
     const module = { exports: {} }
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -164,7 +170,7 @@ function createSettingsStore() {
 
 // timeline/src/client/Schedule.tsx
 var import_react = require("react");
-var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/periods.ts
 var import_zod = require("zod");
@@ -739,8 +745,8 @@ function Schedule({ view, cadence, state, now, update, openReport, t, locale = "
     const durations = candidates.slice(first, first + 3).map((report) => report.end - report.start).sort((a, b) => a - b);
     const span = spans[index];
     const typical = Math.max(MINUTE_MS, target === void 0 ? durations[Math.floor(durations.length / 2)] ?? span : target.end - target.start);
-    const fitted = viewport * hour / (typical * (target === void 0 ? (durations.length || 3) + 0.5 : 1.25));
-    const readable = target === void 0 ? 0 : fontSize * 8 * hour / Math.max(1, target.end - target.start);
+    const fitted = viewport * hour / (typical * 4);
+    const readable = target === void 0 || target.end - target.start >= MINUTE_MS ? 0 : fontSize * 8 * hour / Math.max(1, target.end - target.start);
     const density = Math.max(
       viewport / (HISTORY_MS / hour),
       Math.min(viewport * 60, Math.max(fitted, readable))
@@ -956,10 +962,7 @@ function Schedule({ view, cadence, state, now, update, openReport, t, locale = "
                             Math.min(top + size, offset + viewport) - Math.max(top, offset)
                           );
                           const timeHeight = fontSize * 0.8 * 1.4;
-                          const lines = Math.min(
-                            4,
-                            Math.floor((visibleSize - 14 - timeHeight - 4) / (fontSize * 1.5))
-                          );
+                          const lines = Math.floor((visibleSize - 14 - timeHeight - 4) / (fontSize * 1.5));
                           const density = lines > 0 ? "full" : visibleSize >= fontSize * 1.5 + 4 ? "compact" : "bar";
                           const needsFocus = report.level !== level || density === "bar" && zoom < zoomFor(fontSize * 8 * hour / Math.max(1, end - start), scales) - 1e-3;
                           return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
@@ -1027,7 +1030,7 @@ function Schedule({ view, cadence, state, now, update, openReport, t, locale = "
         }
       ),
       state.anchor === null && offset <= 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-        import_dsh_client_ui_primitives.Button,
+        import_client.Button,
         {
           className: "timeline-return-now",
           onClick: () => {
@@ -1043,7 +1046,7 @@ function Schedule({ view, cadence, state, now, update, openReport, t, locale = "
     ] }),
     available.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "timeline-empty", children: [
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "timeline-muted", role: "status", children: t("emptyReports") }),
-      latest === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { onClick: () => {
+      latest === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_client.Button, { onClick: () => {
         update({
           level: latest.level,
           anchor: Math.max(latest.end, latest.start + 1),
@@ -1059,7 +1062,7 @@ function Schedule({ view, cadence, state, now, update, openReport, t, locale = "
 
 // timeline/src/client/TaskTree.tsx
 var import_react5 = require("react");
-var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client5 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/client/uuid.ts
 function randomUUID() {
@@ -1507,7 +1510,7 @@ function measureAll(tasks, withParts = false) {
 
 // timeline/src/client/Progress.tsx
 var import_react2 = require("react");
-var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client2 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime2 = require("react/jsx-runtime");
 var partLabels = {
   done: "completedWork",
@@ -1629,7 +1632,7 @@ function Progress({
       ] })
     }
   );
-  return parts === void 0 ? bar : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Tooltip, { label: tooltip, disabled: dismissed, side: "top", portal: true, maxWidth: 360, children: bar });
+  return parts === void 0 ? bar : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_client2.Tooltip, { label: tooltip, disabled: dismissed, side: "top", portal: true, maxWidth: 360, children: bar });
 }
 
 // timeline/src/client/status.ts
@@ -1644,7 +1647,7 @@ var statusTones = {
 
 // timeline/src/client/TaskActions.tsx
 var import_react3 = require("react");
-var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client3 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/controls.ts
 var CONTROL_WAIT_MS = 2 * 6e4;
@@ -1727,24 +1730,25 @@ function TaskActions({
   const text = status === "done" ? t("taskCompleted") : waiting ? t(action === "pause" ? "pausePending" : "resumePending") : retry ? t(action === "pause" ? "retryPause" : "retryResume") : t(action === "pause" ? "pauseTask" : "resumeTask");
   const label = wholePlan && requesting ? t(action === "pause" ? "pausePlan" : "resumePlan") : text;
   const playbackButton = /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-    import_dsh_client_ui_primitives3.Button,
+    import_client3.Button,
     {
       className: wholePlan ? "timeline-playback" : "timeline-task-action",
       "data-action": status === "done" ? "done" : action,
       "data-pending": waiting,
+      "data-retry": retry || void 0,
       "aria-label": label,
       disabled: busy || !available || waiting,
       onClick: () => {
         void perform(() => request({ action, tree, ...task2 === void 0 ? {} : { task: task2 } }));
       },
       children: [
-        status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconCheckOutlineRegular, { size: 18 }) : action === "pause" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconPauseOutlineRegular, { size: 18 }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconPlayOutlineRegular, { size: 18 }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: text })
+        wholePlan && waiting ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "timeline-playback-pending", "aria-hidden": "true", children: "…" }) : status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconCheckOutlineRegular, { size: 18 }) : action === "pause" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconPauseOutlineRegular, { size: 18 }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconPlayOutlineRegular, { size: 18 }),
+        wholePlan ? retry && !waiting ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "timeline-playback-retry", "aria-hidden": "true" }) : null : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: text })
       ]
     }
   );
   const playbackControl = /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-    import_dsh_client_ui_primitives3.Tooltip,
+    import_client3.Tooltip,
     {
       label: busy ? t("sendingTaskRequest") : waiting ? `${label} · ${t(control.delivery === "unknown" ? "controlDeliveryUnknown" : "controlWaitingHint")}` : retry ? `${label} · ${t("controlUnconfirmedHint")}` : `${label} · ${t("taskControlsHint")}`,
       side: "top",
@@ -1783,7 +1787,7 @@ function TaskActions({
         "aria-busy": busy || waiting,
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            import_dsh_client_ui_primitives3.Menu,
+            import_client3.Menu,
             {
               open: menu,
               onClose: () => {
@@ -1796,7 +1800,7 @@ function TaskActions({
               className: "timeline-priority-menu",
               selectedId: task2.priority ?? "none",
               anchor: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-                import_dsh_client_ui_primitives3.Button,
+                import_client3.Button,
                 {
                   className: "timeline-task-action timeline-priority-trigger",
                   "aria-label": `${t("priority")}: ${priority ?? t("noPriority")}`,
@@ -1808,13 +1812,13 @@ function TaskActions({
                     setMenu(!menu);
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconQueueOutlineRegular, { size: 16 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconQueueOutlineRegular, { size: 16 }),
                     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "timeline-priority-title", children: [
                       t("priority"),
                       ":"
                     ] }),
                     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "timeline-priority-badge", "data-priority": priority ?? "none", children: priority ?? t("noPriority") }),
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconChevronsUpDownOutlineRegular, { size: 12 })
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconChevronsUpDownOutlineRegular, { size: 12 })
                   ]
                 }
               ),
@@ -1841,7 +1845,7 @@ function TaskActions({
           ),
           playbackControl,
           /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-            import_dsh_client_ui_primitives3.Button,
+            import_client3.Button,
             {
               className: "timeline-task-action",
               "aria-label": t("addAnnotation"),
@@ -1850,7 +1854,7 @@ function TaskActions({
               disabled: busy || status === "retired",
               onClick: annotate,
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.IconListPenOutlineRegular, { size: 18 }),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_client3.IconListPenOutlineRegular, { size: 18 }),
                 /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: t("addAnnotation") })
               ]
             }
@@ -1864,7 +1868,7 @@ function TaskActions({
 
 // timeline/src/client/TreeTransfer.tsx
 var import_react4 = require("react");
-var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client4 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/checkpoint.ts
 var import_zod3 = require("zod");
@@ -2154,7 +2158,7 @@ function TreeTransfer({
   };
   const progress = file === null ? 0 : measureAll(file.checkpoint.tasks).get(null)?.progress ?? 0;
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-    import_dsh_client_ui_primitives4.Modal,
+    import_client4.Modal,
     {
       open: mode !== null,
       onClose: () => {
@@ -2166,7 +2170,7 @@ function TreeTransfer({
       description: remove ? t("deleteTreeHint", { title: tree.title }) : t("checkpointHint"),
       footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
         remove ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          import_dsh_client_ui_primitives4.Button,
+          import_client4.Button,
           {
             disabled: busy,
             onClick: () => {
@@ -2179,9 +2183,9 @@ function TreeTransfer({
             children: t("exportTree")
           }
         ) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { disabled: busy, onClick: close, children: t("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_client4.Button, { disabled: busy, onClick: close, children: t("cancel") }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          import_dsh_client_ui_primitives4.Button,
+          import_client4.Button,
           {
             variant: mode === "remove" ? "outline" : "primary",
             className: mode === "remove" ? "timeline-delete" : void 0,
@@ -2211,7 +2215,7 @@ function TreeTransfer({
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-            import_dsh_client_ui_primitives4.Button,
+            import_client4.Button,
             {
               variant: "outline",
               disabled: busy,
@@ -2341,9 +2345,9 @@ ${t("estimateHint")}`;
             onClick: () => {
               toggle(tree.id, item.id);
             },
-            children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-caret", "data-expanded": expanded, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconChevronRightOutlineRegular, { size: 14 }) })
+            children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-caret", "data-expanded": expanded, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconChevronRightOutlineRegular, { size: 14 }) })
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-leaf", "data-status": status, "aria-hidden": "true", children: status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconCheckOutlineRegular, { size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-status-dot" }) }),
+        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-leaf", "data-status": status, "aria-hidden": "true", children: status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconCheckOutlineRegular, { size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-status-dot" }) }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "button",
           {
@@ -2356,7 +2360,7 @@ ${t("estimateHint")}`;
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: item.title }),
               /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("small", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: statusTones[status], children: t(status) }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.Tag, { tone: statusTones[status], children: t(status) }),
                 priority === null ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-priority-badge", "data-priority": priority, children: priority }),
                 item.note ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "timeline-task-note", children: item.note }) : null
               ] })
@@ -2392,7 +2396,7 @@ ${t("estimateHint")}`;
         children: [
           view.trees.length === 0 || missing ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
             single ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-              import_dsh_client_ui_primitives5.Button,
+              import_client5.Button,
               {
                 className: "timeline-icon-button",
                 "aria-label": t("previousTree"),
@@ -2401,7 +2405,7 @@ ${t("estimateHint")}`;
                 onClick: previous === void 0 ? void 0 : () => {
                   select(previous);
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconChevronLeftOutlineRegular, { size: 18 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconChevronLeftOutlineRegular, { size: 18 })
               }
             ),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "timeline-tree-label", children: [
@@ -2424,7 +2428,7 @@ ${t("estimateHint")}`;
               ] })
             ] }),
             single ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-              import_dsh_client_ui_primitives5.Button,
+              import_client5.Button,
               {
                 className: "timeline-icon-button",
                 "aria-label": t("nextTree"),
@@ -2433,12 +2437,12 @@ ${t("estimateHint")}`;
                 onClick: next === void 0 ? void 0 : () => {
                   select(next);
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconChevronRightOutlineRegular, { size: 18 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconChevronRightOutlineRegular, { size: 18 })
               }
             )
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "timeline-tree-actions", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-            import_dsh_client_ui_primitives5.Menu,
+            import_client5.Menu,
             {
               open: menuOpen,
               onClose: () => {
@@ -2449,7 +2453,7 @@ ${t("estimateHint")}`;
               compact: true,
               autoFocus: true,
               anchor: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                import_dsh_client_ui_primitives5.Button,
+                import_client5.Button,
                 {
                   ref: menuButton,
                   className: "timeline-icon-button",
@@ -2460,7 +2464,7 @@ ${t("estimateHint")}`;
                   onClick: () => {
                     setMenuOpen(!menuOpen);
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconEllipsisOutlineRegular, { size: 18 })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconEllipsisOutlineRegular, { size: 18 })
                 }
               ),
               items: [
@@ -2468,30 +2472,30 @@ ${t("estimateHint")}`;
                   {
                     id: "expand",
                     label: t("expandAll"),
-                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconChevronDownOutlineRegular, { size: 16 })
+                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconChevronDownOutlineRegular, { size: 16 })
                   },
                   {
                     id: "collapse",
                     label: t("collapseAll"),
-                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconChevronRightOutlineRegular, { size: 16 })
+                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconChevronRightOutlineRegular, { size: 16 })
                   }
                 ] : [],
                 {
                   id: "import",
                   label: t("importTree"),
-                  icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconPlusOutlineRegular, { size: 16 }),
+                  icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconPlusOutlineRegular, { size: 16 }),
                   disabled: running
                 },
                 ...tree === void 0 ? [] : [
                   {
                     id: "export",
                     label: t("exportTree"),
-                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconDownloadOutlineRegular, { size: 16 })
+                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconDownloadOutlineRegular, { size: 16 })
                   },
                   {
                     id: "remove",
                     label: t("deleteTree"),
-                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconTrashOutlineRegular, { size: 16 }),
+                    icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconTrashOutlineRegular, { size: 16 }),
                     danger: true,
                     disabled: running
                   }
@@ -2556,14 +2560,14 @@ ${t("estimateHint")}`;
     ),
     tree === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "timeline-empty", children: missing ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { role: "status", children: t("treeUnavailable") }),
-      view.activeTreeId === null ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "outline", onClick: () => {
+      view.activeTreeId === null ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.Button, { variant: "outline", onClick: () => {
         update({ tree: null });
       }, children: t("openActiveTree") })
     ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: t("emptyTasks") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "timeline-muted", children: t("planHint") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-        import_dsh_client_ui_primitives5.Button,
+        import_client5.Button,
         {
           variant: "outline",
           disabled: running,
@@ -2578,7 +2582,7 @@ ${t("estimateHint")}`;
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "timeline-overview", "data-status": overall?.status ?? "pending", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "timeline-overview-title", children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: t("progress") }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: statusTones[overall?.status ?? "pending"], children: t(overall?.status ?? "pending") })
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.Tag, { tone: statusTones[overall?.status ?? "pending"], children: t(overall?.status ?? "pending") })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           TaskActions,
@@ -2626,12 +2630,12 @@ ${t("estimateHint")}`;
                 t("remaining"),
                 ": ",
                 remainingText,
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tooltip, { label: estimateHint, side: "top", maxWidth: 320, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                  import_dsh_client_ui_primitives5.Button,
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.Tooltip, { label: estimateHint, side: "top", maxWidth: 320, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  import_client5.Button,
                   {
                     className: "timeline-icon-button timeline-estimate-help",
                     "aria-label": t("estimateHelp"),
-                    children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.IconQuestionOutlineRegular, { size: 14 })
+                    children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_client5.IconQuestionOutlineRegular, { size: 14 })
                   }
                 ) })
               ] })
@@ -2645,13 +2649,13 @@ ${t("estimateHint")}`;
 }
 
 // timeline/src/client/Details.tsx
-var import_dsh_client_ui_primitives11 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client11 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/client/ReportDetails.tsx
-var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client9 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/client/DetailHeader.tsx
-var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client6 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime6 = require("react/jsx-runtime");
 function DetailHeader({
   title,
@@ -2661,14 +2665,14 @@ function DetailHeader({
 }) {
   return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("header", { className: "timeline-detail-header", children: [
     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-      import_dsh_client_ui_primitives6.Button,
+      import_client6.Button,
       {
         className: "timeline-icon-button",
         "aria-label": t("back"),
         title: t("back"),
         "data-detail-back": true,
         onClick: back,
-        children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_dsh_client_ui_primitives6.IconChevronLeftOutlineRegular, { size: 18 })
+        children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(import_client6.IconChevronLeftOutlineRegular, { size: 18 })
       }
     ),
     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h2", { children: title }),
@@ -2678,11 +2682,11 @@ function DetailHeader({
 
 // timeline/src/client/Annotations.tsx
 var import_react7 = require("react");
-var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client8 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/client/Markdown.tsx
 var import_react6 = require("react");
-var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client7 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime7 = require("react/jsx-runtime");
 function Markdown({ text, t }) {
   const labels = (0, import_react6.useMemo)(
@@ -2700,7 +2704,7 @@ function Markdown({ text, t }) {
     }),
     [t]
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "timeline-markdown", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_dsh_client_ui_primitives7.MarkdownText, { text, labels, variant: "compact" }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "timeline-markdown", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_client7.MarkdownText, { text, labels, variant: "compact" }) });
 }
 
 // timeline/src/client/Annotations.tsx
@@ -2743,7 +2747,7 @@ function Annotations({
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "timeline-annotation-heading", children: [
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("strong", { children: t(annotation.control === void 0 ? "annotationUser" : "controlRequest") }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("time", { dateTime: new Date(annotation.createdAt).toISOString(), children: new Date(annotation.createdAt).toLocaleString(locale) }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives8.Tag, { tone: annotationStatus(annotation).tone, children: t(annotationStatus(annotation).labelKey) })
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_client8.Tag, { tone: annotationStatus(annotation).tone, children: t(annotationStatus(annotation).labelKey) })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Markdown, { text: annotation.text, t }),
       annotation.reply === null ? null : /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "timeline-annotation-reply", children: [
@@ -2863,10 +2867,10 @@ function AnnotationEditor({
               text.length,
               " / 4,000"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives8.Button, { type: "button", disabled: busy, onClick: () => {
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_client8.Button, { type: "button", disabled: busy, onClick: () => {
               update(emptyDraft);
             }, children: t("cancelAnnotation") }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives8.Button, { type: "submit", disabled: busy || !text.trim(), children: t("saveAnnotation") })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_client8.Button, { type: "submit", disabled: busy || !text.trim(), children: t("saveAnnotation") })
           ] })
         ]
       }
@@ -2930,13 +2934,13 @@ function ReportDetails({
               /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("ul", { children: report.summary[key].map((line) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("li", { children: line }, line)) })
             ] }, key)
           ),
-          report.children.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("details", { children: [
+          report.children.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("details", { className: "timeline-report-children", children: [
             /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("summary", { children: [
               t("children"),
               " · ",
               report.children.length
             ] }),
-            report.children.map((id2) => {
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "timeline-report-list", children: report.children.map((id2) => {
               const child = view.reports.find((item) => item.id === id2);
               return child === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
                 "button",
@@ -2948,13 +2952,15 @@ function ReportDetails({
                     openReport(id2);
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "timeline-level-dot" }),
-                    child.summary.progress[0]
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "timeline-level-dot", "aria-hidden": "true" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "timeline-report-link-copy", children: child.summary.progress[0] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("time", { dateTime: `PT${Math.max(0, Math.floor((child.end - child.start) / 1e3))}S`, children: formatDuration(child.end - child.start) }),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_client9.IconChevronRightOutlineRegular, { size: 14 })
                   ]
                 },
                 id2
               );
-            })
+            }) })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
             Annotations,
@@ -2978,7 +2984,7 @@ function ReportDetails({
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-            import_dsh_client_ui_primitives9.Button,
+            import_client9.Button,
             {
               className: "timeline-task-action timeline-report-note",
               "aria-pressed": noteOpen,
@@ -2987,7 +2993,7 @@ function ReportDetails({
                 draft.update({ open: !noteOpen });
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives9.IconListPenOutlineRegular, { size: 18 }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_client9.IconListPenOutlineRegular, { size: 18 }),
                 /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: t("addAnnotation") })
               ]
             }
@@ -3000,7 +3006,7 @@ function ReportDetails({
 
 // timeline/src/client/TaskHistory.tsx
 var import_react8 = require("react");
-var import_dsh_client_ui_primitives10 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client10 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime10 = require("react/jsx-runtime");
 function TaskHistory({
   task: task2,
@@ -3026,7 +3032,7 @@ function TaskHistory({
         !open ? null : task2.history.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { className: "timeline-muted", children: t("emptyTaskHistory") }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("ol", { className: "timeline-annotation-list", children: task2.history.toReversed().map((revision, index) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("li", { className: "timeline-annotation", children: [
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "timeline-annotation-heading", children: [
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("time", { dateTime: new Date(revision.at).toISOString(), children: new Date(revision.at).toLocaleString(locale) }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives10.Tag, { tone: statusTones[revision.status], children: t(revision.status) })
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_client10.Tag, { tone: statusTones[revision.status], children: t(revision.status) })
           ] }),
           revision.title === task2.title ? null : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: revision.title }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("dl", { className: "timeline-task-metrics", children: [
@@ -3126,7 +3132,7 @@ function TaskDetails({
   const measure = measureAll(tree.tasks).get(task2.id);
   const group = tree.tasks.some((child) => child.parent === task2.id && child.status !== "retired");
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("article", { className: "timeline-detail-layout", "aria-label": t("details"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(DetailHeader, { title: task2.title, back, t, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives11.Tag, { tone: statusTones[measure?.status ?? task2.status], children: t(measure?.status ?? task2.status) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(DetailHeader, { title: task2.title, back, t, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_client11.Tag, { tone: statusTones[measure?.status ?? task2.status], children: t(measure?.status ?? task2.status) }) }),
     /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "timeline-detail-scroll", children: [
       /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { className: "timeline-eyebrow", children: tree.title }),
       task2.description ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Markdown, { text: task2.description, t }) : null,
@@ -3142,7 +3148,7 @@ function TaskDetails({
         /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("dt", { children: [
             t("durationWeight"),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives11.Tooltip, { label: t("weightHint"), side: "top", maxWidth: 320, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives11.Button, { className: "timeline-icon-button timeline-estimate-help", "aria-label": t("weightHint"), children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives11.IconQuestionOutlineRegular, { size: 14 }) }) })
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_client11.Tooltip, { label: t("weightHint"), side: "top", maxWidth: 320, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_client11.Button, { className: "timeline-icon-button timeline-estimate-help", "aria-label": t("weightHint"), children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_client11.IconQuestionOutlineRegular, { size: 14 }) }) })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("dd", { children: formatWeight(task2.timeShare) })
         ] }),
@@ -3490,7 +3496,7 @@ function BoundTimeline({ ctx, session, sessionId: sessionId2, clock, settings, r
 
 // timeline/src/client/TaskDock.tsx
 var import_react11 = require("react");
-var import_dsh_client_ui_primitives12 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client12 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime14 = require("react/jsx-runtime");
 function TaskDock({
   sessionId: sessionId2,
@@ -3536,7 +3542,7 @@ function TaskDock({
         toggle(tree);
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_dsh_client_ui_primitives12.Tooltip, { label: tree.title, side: "top", portal: true, delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "timeline-dock-title", children: tree.title }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_client12.Tooltip, { label: tree.title, side: "top", portal: true, delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "timeline-dock-title", children: tree.title }) }),
         /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
           Progress,
           {
@@ -3553,22 +3559,22 @@ function TaskDock({
           "%"
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
-          import_dsh_client_ui_primitives12.Tooltip,
+          import_client12.Tooltip,
           {
             label: t("tasks"),
             side: "top",
             align: "end",
             portal: true,
             delayMs: 500,
-            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_dsh_client_ui_primitives12.Button, { size: "sm", className: "timeline-dock-action timeline-dock-toggle", children: [
+            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_client12.Button, { size: "sm", className: "timeline-dock-action timeline-dock-toggle", children: [
               /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "timeline-dock-label timeline-dock-open", children: t("openTaskTree") }),
               /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "timeline-dock-label timeline-dock-close", children: t("closeTaskTree") }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_dsh_client_ui_primitives12.IconRightUpOutlineRegular, { size: 16 })
+              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_client12.IconRightUpOutlineRegular, { size: 16 })
             ] })
           }
         ),
-        draft ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_dsh_client_ui_primitives12.Tooltip, { label: t(removeFailed ? "draftRemoveFailed" : "removeDraftTree"), side: "top", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
-          import_dsh_client_ui_primitives12.Button,
+        draft ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_client12.Tooltip, { label: t(removeFailed ? "draftRemoveFailed" : "removeDraftTree"), side: "top", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          import_client12.Button,
           {
             size: "sm",
             className: "timeline-dock-action timeline-dock-remove",
@@ -3586,7 +3592,7 @@ function TaskDock({
                 setRemoving(false);
               });
             },
-            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_dsh_client_ui_primitives12.IconCloseOutlineRegular, { size: 16 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(import_client12.IconCloseOutlineRegular, { size: 16 })
           }
         ) }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "timeline-dock-highlight", "aria-hidden": "true" })
@@ -3597,7 +3603,7 @@ function TaskDock({
 
 // timeline/src/client/Settings.tsx
 var import_react12 = require("react");
-var import_dsh_client_ui_primitives13 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client13 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // timeline/src/defaults.ts
 var defaults_default = {
@@ -3624,7 +3630,7 @@ function editableSettings(value) {
   };
 }
 function OptionHelp({ text }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives13.Tooltip, { label: text, side: "top", maxWidth: 280, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("button", { type: "button", className: "timeline-option-help", "aria-label": text, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives13.IconQuestionOutlineRegular, { size: 14 }) }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_client13.Tooltip, { label: text, side: "top", maxWidth: 280, portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("button", { type: "button", className: "timeline-option-help", "aria-label": text, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_client13.IconQuestionOutlineRegular, { size: 14 }) }) });
 }
 function PromptCount({ length, locale }) {
   return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "timeline-prompt-foot timeline-muted", children: [
@@ -3682,11 +3688,11 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
             children: value === void 0 ? "" : state.messageKey === null ? state.draft === null ? t("upToDate") : t("unsaved") : t(state.messageKey)
           }
         ),
-        state.draft === null ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives13.Button, { disabled: state.saving, onClick: () => {
+        state.draft === null ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_client13.Button, { disabled: state.saving, onClick: () => {
           actions.update({ draft: null, messageKey: null });
         }, children: t("discard") }),
         /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-          import_dsh_client_ui_primitives13.Button,
+          import_client13.Button,
           {
             className: "timeline-primary",
             disabled: state.draft === null || state.saving || invalid || !source.writable,
@@ -3752,7 +3758,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(OptionHelp, { text: t("segmentedProgressHint") })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "timeline-switch-row", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives13.Switch,
+              import_client13.Switch,
               {
                 checked: value.segmentedProgress,
                 label: t("segmentedProgress"),
@@ -3774,7 +3780,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(OptionHelp, { text: t("replaceTodoHint") })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "timeline-switch-row", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives13.Switch,
+              import_client13.Switch,
               {
                 checked: !value.allowTodo,
                 label: t("replaceTodo"),
@@ -3791,7 +3797,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(OptionHelp, { text: t("autoOpenSidebarHint") })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "timeline-switch-row", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives13.Switch,
+              import_client13.Switch,
               {
                 checked: value.autoOpenSidebar,
                 label: t("autoOpenSidebar"),
@@ -3839,7 +3845,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(OptionHelp, { text: t("reportsEnabledHint") })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "timeline-switch-row", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-            import_dsh_client_ui_primitives13.Switch,
+            import_client13.Switch,
             {
               checked: value.reportsEnabled,
               label: t("reportsEnabled"),
@@ -3936,7 +3942,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
                   )
                 ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-                  import_dsh_client_ui_primitives13.Button,
+                  import_client13.Button,
                   {
                     className: "timeline-icon-button timeline-delete",
                     "aria-label": `${t("removeLevel")} ${index + 1}`,
@@ -3952,7 +3958,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
                         units: periods.map((period2, position) => unitAt(position, period2)).filter((_, position) => position !== index)
                       });
                     },
-                    children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives13.IconTrashOutlineRegular, { size: 17 })
+                    children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_client13.IconTrashOutlineRegular, { size: 17 })
                   }
                 )
               ] }, index)),
@@ -3970,7 +3976,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
                     });
                     actions.update({ level: periods.length });
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives13.IconPlusOutlineRegular, { size: 20 })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_client13.IconPlusOutlineRegular, { size: 20 })
                 }
               )
             ] })
@@ -3979,7 +3985,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
             /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "timeline-heading", children: [
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("h3", { children: selectedPeriod === void 0 ? t("globalPrompt") : `${t("levelSummary", { level: level + 1, period: formatPeriod(selectedPeriod) })} ${t("levelPrompt")}` }) }),
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-                import_dsh_client_ui_primitives13.Button,
+                import_client13.Button,
                 {
                   disabled: state.saving || !source.writable,
                   title: level < 0 ? t("resetPrompt") : t("resetLevelHint"),
@@ -4027,7 +4033,7 @@ function Settings({ useSettings, useLocale, useStore, actions, save, t }) {
         /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "timeline-heading", children: [
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("h2", { children: t("taskPrompt") }),
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-            import_dsh_client_ui_primitives13.Button,
+            import_client13.Button,
             {
               "aria-label": `${t("resetPrompt")}: ${t("taskPrompt")}`,
               disabled: state.saving || !source.writable,
@@ -4093,7 +4099,7 @@ function TimelineIcon({
 
 // timeline/src/client/TaskCard.tsx
 var import_react13 = require("react");
-var import_dsh_client_ui_primitives14 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client14 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_zod4 = require("zod");
 var import_jsx_runtime17 = require("react/jsx-runtime");
 var metadataSchema = import_zod4.z.object({ timeline: taskReceiptSchema.nullable() });
@@ -4126,7 +4132,7 @@ function TaskCard({
   const percent = (value) => `${formatProgress(value, decimals)}%`;
   const change = (before, after) => percent(before) === percent(after) ? percent(after) : `${percent(before)} → ${percent(after)}`;
   return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
-    import_dsh_client_ui_primitives14.DisclosureRow,
+    import_client14.DisclosureRow,
     {
       className: "timeline-tool-update",
       icon: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(TimelineIcon, { size: 14 }),
@@ -4141,7 +4147,7 @@ function TaskCard({
         /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: change(receipt.before, receipt.after) })
       ] }),
       headerAccessory: receipt === null ? null : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-        import_dsh_client_ui_primitives14.Button,
+        import_client14.Button,
         {
           size: "sm",
           className: "timeline-card-open",
@@ -4150,7 +4156,7 @@ function TaskCard({
           onClick: () => {
             openTask(receipt.tree);
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconRightUpOutlineRegular, { size: 14 })
+          children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconRightUpOutlineRegular, { size: 14 })
         }
       ),
       children: [
@@ -4177,7 +4183,7 @@ function TaskCard({
                           formatProgress(receipt.before, decimals),
                           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: "%" })
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconChevronRightOutlineRegular, { size: 12 })
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconChevronRightOutlineRegular, { size: 12 })
                       ] }),
                       /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("strong", { children: [
                         formatProgress(receipt.after, decimals),
@@ -4202,7 +4208,7 @@ function TaskCard({
                 ] })
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("ul", { className: "timeline-card-tasks", children: receipt.tasks.map((task2, index) => /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-                import_dsh_client_ui_primitives14.Tooltip,
+                import_client14.Tooltip,
                 {
                   label: `${task2.title}
 ${t(task2.status)}${task2.note ? ` · ${task2.note}` : ""}`,
@@ -4221,7 +4227,7 @@ ${t(task2.status)}${task2.note ? ` · ${task2.note}` : ""}`,
                         openTask(receipt.tree, task2.id);
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "timeline-card-status", "aria-hidden": "true", children: task2.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconCheckOutlineRegular, { size: 14 }) : task2.status === "active" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconClockOutlineRegular, { size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "timeline-status-dot" }) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "timeline-card-status", "aria-hidden": "true", children: task2.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconCheckOutlineRegular, { size: 14 }) : task2.status === "active" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconClockOutlineRegular, { size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "timeline-status-dot" }) }),
                         /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "timeline-card-task-copy", children: [
                           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: task2.title }),
                           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { id: `${descriptionId}-${index}`, children: task2.note })
@@ -4230,7 +4236,7 @@ ${t(task2.status)}${task2.note ? ` · ${task2.note}` : ""}`,
                         /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "timeline-card-task-progress", children: [
                           percent(task2.before) === percent(task2.after) ? null : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
                             /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: percent(task2.before) }),
-                            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconChevronRightOutlineRegular, { size: 10 })
+                            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconChevronRightOutlineRegular, { size: 10 })
                           ] }),
                           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: percent(task2.after) })
                         ] })
@@ -4243,12 +4249,12 @@ ${t(task2.status)}${task2.note ? ` · ${task2.note}` : ""}`,
                 openTask(receipt.tree);
               }, children: [
                 t("taskUpdateMore", { count: receipt.total - receipt.tasks.length }),
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.IconRightUpOutlineRegular, { size: 14 })
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.IconRightUpOutlineRegular, { size: 14 })
               ] }) : null
             ]
           }
         ),
-        receipt !== null || inspect === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives14.Button, { size: "sm", className: "timeline-card-inspect", onClick: inspect, children: t("details") })
+        receipt !== null || inspect === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_client14.Button, { size: "sm", className: "timeline-card-inspect", onClick: inspect, children: t("details") })
       ]
     }
   );
@@ -4436,12 +4442,12 @@ var en = {
   annotationSaveFailed: "Could not confirm the save. Your draft is retained; check for a saved discussion before retrying.",
   annotationRequest: "At a safe checkpoint, address the user’s message. Save the outcome with timeline_reply using the reply reference, then continue ongoing work.",
   taskControls: "Work controls",
-  taskControlsHint: "Posts a request to the conversation; the agent handles it after its current step. To stop right away, use the Stop button on the composer.",
+  taskControlsHint: "Handled after the current step.",
   pausePending: "Pause requested",
   resumePending: "Continue requested",
   retryPause: "Request pause again",
   retryResume: "Request continue again",
-  controlWaitingHint: "Request saved. Awaiting a recorded plan update.",
+  controlWaitingHint: "Awaiting plan update.",
   controlUnconfirmedHint: "State is not confirmed. Check the conversation and saved reply before sending another request.",
   controlDeliveryUnknown: "Delivery unconfirmed",
   controlRequest: "Your request",
@@ -4641,12 +4647,12 @@ var zh = {
   annotationSaveFailed: "未能确认是否保存，草稿已保留；重试前请先检查讨论列表",
   annotationRequest: "请在安全节点处理用户留言，使用回复引用通过 timeline_reply 保存结果，然后继续当前工作。",
   taskControls: "工作控制",
-  taskControlsHint: "会在对话里发一条请求，智能体做完手头这一步后处理。要马上停下，请用输入框上的停止按钮",
+  taskControlsHint: "智能体完成当前步骤后处理",
   pausePending: "等待暂停确认",
   resumePending: "等待继续确认",
   retryPause: "再次请求暂停",
   retryResume: "再次请求继续",
-  controlWaitingHint: "请求已发出，等智能体处理",
+  controlWaitingHint: "等待计划更新",
   controlUnconfirmedHint: "尚未确认状态。再次请求前，请检查对话与已保存的回复",
   controlDeliveryUnknown: "未确认送达",
   controlRequest: "你的请求",
@@ -4846,12 +4852,12 @@ var ja = {
   annotationSaveFailed: "保存を確認できません。下書きは残っています。再試行前にコメントを確認してください。",
   annotationRequest: "安全な区切りでユーザーのメッセージに対応してください。返信参照を使って timeline_reply で結果を保存し、作業を続けてください。",
   taskControls: "作業の操作",
-  taskControlsHint: "安全な区切りで計画の変更を依頼します。実行の停止には Harness の停止を使います。",
+  taskControlsHint: "現在のステップの後に反映されます。",
   pausePending: "一時停止の確認待ち",
   resumePending: "続行の確認待ち",
   retryPause: "一時停止を再依頼",
   retryResume: "続行を再依頼",
-  controlWaitingHint: "依頼を保存しました。計画の更新を待っています。",
+  controlWaitingHint: "計画の更新を待っています。",
   controlUnconfirmedHint: "状態は未確認です。再依頼する前に会話と保存済みの返信を確認してください。",
   controlDeliveryUnknown: "送信未確認",
   controlRequest: "あなたの依頼",
@@ -5051,12 +5057,12 @@ var es = {
   annotationSaveFailed: "No se pudo confirmar el guardado. Se conserva el borrador; revisa las discusiones antes de reintentar.",
   annotationRequest: "En un punto seguro, atiende el mensaje del usuario. Guarda el resultado con timeline_reply y la referencia de respuesta. Después, continúa el trabajo.",
   taskControls: "Controles de trabajo",
-  taskControlsHint: "Solicita cambiar el plan en un punto seguro. Usa Detener en Harness para detener la sesión.",
+  taskControlsHint: "Se aplica tras el paso actual.",
   pausePending: "Pausa solicitada",
   resumePending: "Continuación solicitada",
   retryPause: "Solicitar pausa otra vez",
   retryResume: "Solicitar continuar otra vez",
-  controlWaitingHint: "Solicitud guardada. Esperando un cambio registrado en el plan.",
+  controlWaitingHint: "Esperando actualización del plan.",
   controlUnconfirmedHint: "Estado sin confirmar. Revisa la conversación y la respuesta guardada antes de volver a solicitar.",
   controlDeliveryUnknown: "Entrega sin confirmar",
   controlRequest: "Tu solicitud",
@@ -5256,12 +5262,12 @@ var fr = {
   annotationSaveFailed: "L’enregistrement n’est pas confirmé. Le brouillon est conservé ; vérifiez les discussions avant de réessayer.",
   annotationRequest: "À un point sûr, traitez le message de l’utilisateur. Enregistrez le résultat avec timeline_reply et la référence de réponse, puis poursuivez le travail.",
   taskControls: "Commandes de travail",
-  taskControlsHint: "Demande un changement du plan à un point sûr. Utilisez Arrêter dans Harness pour arrêter la session.",
+  taskControlsHint: "Pris en compte après l’étape en cours.",
   pausePending: "Pause demandée",
   resumePending: "Reprise demandée",
   retryPause: "Redemander une pause",
   retryResume: "Redemander la reprise",
-  controlWaitingHint: "Demande enregistrée. En attente de mise à jour du plan.",
+  controlWaitingHint: "En attente de mise à jour du plan.",
   controlUnconfirmedHint: "État non confirmé. Vérifiez la conversation et la réponse enregistrée avant une nouvelle demande.",
   controlDeliveryUnknown: "Envoi non confirmé",
   controlRequest: "Votre demande",
@@ -5461,12 +5467,12 @@ var de = {
   annotationSaveFailed: "Speichern nicht bestätigt. Der Entwurf bleibt erhalten; prüfen Sie die Diskussionen vor einem neuen Versuch.",
   annotationRequest: "Bearbeite die Nachricht des Benutzers an einem sicheren Punkt. Speichere das Ergebnis mit timeline_reply und der Antwortreferenz und setze dann die Arbeit fort.",
   taskControls: "Arbeitssteuerung",
-  taskControlsHint: "Fordert eine Planänderung an einem sicheren Punkt an. Mit Stopp in Harness beenden Sie die Sitzungsausführung.",
+  taskControlsHint: "Wird nach dem aktuellen Schritt ausgeführt.",
   pausePending: "Pause angefragt",
   resumePending: "Fortsetzen angefragt",
   retryPause: "Pause erneut anfragen",
   retryResume: "Fortsetzen erneut anfragen",
-  controlWaitingHint: "Anfrage gespeichert. Planänderung wird noch erwartet.",
+  controlWaitingHint: "Warte auf Planaktualisierung.",
   controlUnconfirmedHint: "Status nicht bestätigt. Prüfen Sie vor einer neuen Anfrage das Gespräch und die gespeicherte Antwort.",
   controlDeliveryUnknown: "Zustellung unbestätigt",
   controlRequest: "Ihre Anfrage",
@@ -5666,12 +5672,12 @@ var ru = {
   annotationSaveFailed: "Сохранение не подтверждено. Черновик сохранён; проверьте обсуждения перед повтором.",
   annotationRequest: "В безопасной точке обработайте сообщение пользователя. Сохраните результат через timeline_reply с указанным идентификатором, затем продолжите работу.",
   taskControls: "Управление работой",
-  taskControlsHint: "Запрашивает изменение плана в безопасной точке. Для остановки сеанса используйте кнопку остановки Harness.",
+  taskControlsHint: "Выполняется после текущего шага.",
   pausePending: "Ожидание паузы",
   resumePending: "Ожидание продолжения",
   retryPause: "Повторить запрос паузы",
   retryResume: "Повторить запрос продолжения",
-  controlWaitingHint: "Запрос сохранён. Ожидается обновление плана.",
+  controlWaitingHint: "Ожидается обновление плана.",
   controlUnconfirmedHint: "Состояние не подтверждено. Перед повтором проверьте беседу и сохранённый ответ.",
   controlDeliveryUnknown: "Доставка не подтверждена",
   controlRequest: "Ваш запрос",
@@ -5871,12 +5877,12 @@ var pt = {
   annotationSaveFailed: "Não foi possível confirmar o salvamento. O rascunho foi mantido; confira as discussões antes de tentar de novo.",
   annotationRequest: "Em um ponto seguro, trate a mensagem do usuário. Salve o resultado com timeline_reply e a referência da resposta. Depois, continue o trabalho.",
   taskControls: "Controles de trabalho",
-  taskControlsHint: "Solicita uma mudança de plano num ponto seguro. Use Parar no Harness para parar a execução da sessão.",
+  taskControlsHint: "Aplicado após a etapa atual.",
   pausePending: "Pausa solicitada",
   resumePending: "Continuação solicitada",
   retryPause: "Solicitar pausa novamente",
   retryResume: "Solicitar continuação novamente",
-  controlWaitingHint: "Pedido guardado. A aguardar uma atualização do plano.",
+  controlWaitingHint: "Aguardando atualização do plano.",
   controlUnconfirmedHint: "Estado não confirmado. Verifique a conversa e a resposta guardada antes de repetir o pedido.",
   controlDeliveryUnknown: "Entrega não confirmada",
   controlRequest: "O seu pedido",
@@ -6144,7 +6150,7 @@ var TIMELINE_CONFLICTS = {
 
 // timeline/src/client/Conflict.tsx
 var import_react14 = require("react");
-var import_dsh_client_ui_primitives15 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_client15 = require("@deepseek-ai/dsh-client-ui-primitives/client");
 var import_jsx_runtime18 = require("react/jsx-runtime");
 function showConflict(ctx, kind) {
   function TimelineConflict() {
@@ -6158,7 +6164,7 @@ function showConflict(ctx, kind) {
     return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("section", { className: "mek-timeline-conflict", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("strong", { children: title }),
       /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { children: zh2 ? "如要使用 Bot 内嵌时间线，请在插件管理器关闭当前时间线，再重启 DSH。之前保存的任务树可继续读取。" : "To use Timeline inside Bot, disable the current Timeline in Plugins and restart DSH. Your saved task trees remain available." }),
-      navigation && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives15.Button, { onClick: () => navigation.openBundle(TIMELINE_CONFLICTS[kind]), children: zh2 ? "打开插件管理" : "Open Plugins" })
+      navigation && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_client15.Button, { onClick: () => navigation.openBundle(TIMELINE_CONFLICTS[kind]), children: zh2 ? "打开插件管理" : "Open Plugins" })
     ] });
   }
   ctx.provide("mekTimelineConflict", TimelineConflict);
@@ -6433,5 +6439,5 @@ function startTimeline(ctx) {
 }
     return Object.defineProperty({ ...module.exports }, Symbol.toStringTag, { value: 'Module' })
   },
-  meta: () => ({ stylesheets: { 'src/client/timeline.css': { text: () => "/* Use Harness semantic tokens across themes. */\n.mek-timeline-conflict{margin:0 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-primary)}\n.mek-timeline-conflict p{margin:6px 0;color:var(--dsw-alias-label-secondary)}\n.mek-timeline-conflict button{margin-top:4px}\n.timeline-tool-update{container-type:inline-size;container-name:timeline-card;color:var(--dsw-alias-label-primary);font-size:var(--dsh-content-font-size,13px);line-height:1.5}\n.timeline-tool-update *{box-sizing:border-box}\n.timeline-tool-summary{display:flex;align-items:center;gap:8px;min-width:0;margin-inline-start:8px;color:var(--dsw-alias-label-secondary)}\n.timeline-tool-summary>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-tool-summary>span:last-child{flex:none;font-variant-numeric:tabular-nums;white-space:nowrap}\n.timeline-card-open{display:inline-flex!important;align-items:center;justify-content:center;width:24px!important;height:24px!important;padding:4px!important;border:0!important;background:none!important;color:var(--dsw-alias-label-tertiary)!important}\n.timeline-task-card{margin:6px 0 12px 22px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-specific-sidebar-fill);overflow:hidden;padding-top:12px}\n.timeline-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-inline:14px}\n.timeline-card-heading>strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;font-weight:500}\n.timeline-card-heading>strong>svg{flex:none;color:var(--dsw-alias-label-secondary)}\n.timeline-card-heading>strong>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-progress{display:flex;align-items:baseline;gap:8px;flex:none;font-variant-numeric:tabular-nums;white-space:nowrap}\n.timeline-card-progress>svg{align-self:center;color:var(--dsw-alias-label-tertiary)}\n.timeline-card-progress>strong{font-size:26px;line-height:30px;font-weight:500;color:var(--dsw-alias-label-secondary)}\n.timeline-card-progress>strong:last-child{color:var(--dsw-alias-label-primary)}\n.timeline-task-card[data-increased=true] .timeline-card-progress>strong:last-child{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-label-primary))}\n.timeline-card-progress>strong>span{font-size:13px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 14px 10px;font-size:11px;line-height:18px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-meta>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-meta>span:last-child{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}\n.timeline-card-tasks{list-style:none;margin:0;padding:4px 8px 6px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-card-tasks>li+li{border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-card-task{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:5px 6px;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-primary);font:inherit;text-align:start;cursor:pointer;transition:background-color 120ms ease}\n.timeline-tool-update :is(button,[role=button]):focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:2px}\n.timeline-card-status{display:flex;align-items:center;justify-content:center;flex:none;width:14px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task[data-status=done] .timeline-card-status{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-label-primary))}\n.timeline-card-task[data-status=active] .timeline-card-status{color:var(--dsw-alias-state-business-primary)}\n.timeline-card-task[data-status=blocked] .timeline-card-status{color:var(--dsw-alias-state-warn-primary)}\n.timeline-card-task-copy{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;overflow:hidden}\n.timeline-card-task-copy>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-task-copy>span:first-child{flex:none;max-width:55%;font-size:12px}\n.timeline-card-task-copy>span:last-child{min-width:0;flex:1;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task-progress{display:flex;align-items:center;gap:5px;flex:none;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task-progress>span:last-child{color:var(--dsw-alias-label-primary)}\n.timeline-card-state{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.timeline-card-task[data-status=blocked] .timeline-card-state{padding:0 4px;border-radius:4px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-label-primary)}\n.timeline-card-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:32px;border:0;border-top:0.5px solid var(--dsw-alias-border-l1);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer}\n.timeline-card-raw,.timeline-card-failure{margin:6px 0 12px 22px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px}\n.timeline-card-failure{color:var(--dsw-alias-state-error-primary)}\n.timeline-card-inspect{margin-inline-start:22px}\n@container timeline-card (max-width:600px){.timeline-task-card{margin-inline-start:0}.timeline-card-heading{gap:8px;padding-inline:12px}.timeline-card-heading>strong{font-size:12px}.timeline-card-progress{gap:5px}.timeline-card-progress>strong{font-size:23px}.timeline-card-meta{margin-inline:12px;font-size:10px}.timeline-card-task{gap:6px}.timeline-card-task-copy{gap:6px}.timeline-card-task-copy>span:first-child{font-size:11px}.timeline-card-task-copy>span:last-child,.timeline-card-task-progress{font-size:10px}}\n@container timeline-card (max-width:360px){.timeline-card-heading{flex-wrap:wrap}.timeline-card-heading>strong{width:100%}.timeline-card-progress{margin-inline-start:auto}.timeline-card-meta{flex-wrap:wrap}.timeline-card-meta>span:last-child{margin-inline-start:auto}.timeline-card-task-progress>span:first-child:not(:last-child),.timeline-card-task-progress>svg{display:none}}\n.dsh-timeline{--timeline-level:var(--dsw-alias-chart-messages);--timeline-border:color-mix(in srgb,var(--dsw-alias-label-secondary) 35%,var(--dsw-alias-border-l1));--timeline-line:color-mix(in srgb,var(--dsw-alias-label-secondary) 50%,var(--dsw-alias-border-l1));--timeline-status:var(--dsw-alias-label-secondary);box-sizing:border-box;height:100%;overflow:auto;padding:16px;color:var(--dsw-alias-label-primary);font-size:var(--dsh-content-font-size,13px);line-height:1.5;overflow-wrap:anywhere}\n.dsh-timeline *{box-sizing:border-box}\n.dsh-timeline [data-level=\"0\"]{--timeline-level:var(--dsw-alias-chart-messages)}\n.dsh-timeline [data-level=\"1\"]{--timeline-level:var(--dsw-alias-state-success-primary)}\n.dsh-timeline [data-level=\"2\"]{--timeline-level:var(--dsw-alias-state-done-primary)}\n.dsh-timeline [data-level=\"3\"]{--timeline-level:var(--dsw-alias-state-warn-primary)}\n.dsh-timeline [data-level=\"4\"]{--timeline-level:var(--dsw-alias-state-error-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=done]{--timeline-status:var(--dsw-alias-state-success-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=active]{--timeline-status:var(--dsw-alias-state-business-primary,var(--dsw-alias-link))}\n:is(.dsh-timeline,.timeline-dock) [data-status=blocked]{--timeline-status:var(--dsw-alias-state-warn-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=paused],:is(.dsh-timeline,.timeline-dock) [data-status=pending]{--timeline-status:var(--dsw-alias-label-secondary)}\n.dsh-timeline h1,.dsh-timeline h2,.dsh-timeline h3,.dsh-timeline h4{font:inherit;font-weight:500;margin:0}\n.dsh-timeline h4{margin-block:12px 4px}\n.dsh-timeline p{margin:8px 0}\n.dsh-timeline button,.dsh-timeline select,.dsh-timeline input,.dsh-timeline textarea{font:inherit;color:inherit}\n.dsh-timeline button{cursor:pointer}\n.dsh-timeline :is(button,select,input,textarea),.timeline-dock-action{transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}\n.timeline-dock-action svg{transition:transform 180ms ease}\n.timeline-task-tree,.timeline-detail-page,.timeline-viewport,.timeline-return-now{animation:timeline-enter 150ms ease-out}\n@keyframes timeline-enter{from{opacity:.65}to{opacity:1}}\n.dsh-timeline button:disabled{cursor:default;opacity:.5}\n.dsh-timeline :is(button,select,input,textarea,a,summary):focus-visible,.timeline-scroll:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px}\n.dsh-timeline select{background:var(--dsw-alias-bg-base);border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:5px 8px}\n.timeline-muted{font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-error,.timeline-notice{font-size:.9em;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:var(--dsw-radius-md);background:color-mix(in srgb,currentColor 5%,transparent)}\n.timeline-error{color:var(--dsw-alias-state-error-primary)}\n.timeline-notice{color:var(--dsw-alias-label-secondary)}\n.timeline-transfer{font-size:var(--dsh-content-font-size,13px);overflow-wrap:anywhere}\n.timeline-transfer-options{display:grid;gap:12px}\n.timeline-transfer-options label{display:flex;align-items:center;gap:8px}\n.timeline-delete{color:var(--dsw-alias-state-error-primary)!important}\n.timeline-panel-header,.timeline-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}\n.timeline-panel-header{padding-bottom:16px}\n.timeline-panel-header strong,.timeline-panel-header small{display:block}\n.timeline-panel-header small{margin-top:2px;font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-tabs{display:flex;border-bottom:0.5px solid var(--dsw-alias-border-l1);gap:20px;margin-bottom:20px}\n.timeline-tabs>button{display:flex;align-items:center;gap:6px;position:relative;border:0;background:none;color:var(--dsw-alias-label-secondary);padding:10px 0 12px;font-weight:500}\n.timeline-tabs>button[aria-selected=true]{color:var(--dsw-alias-link)}\n.timeline-tabs>button[aria-selected=true]:after{content:'';position:absolute;height:2px;inset-inline:0;bottom:-1px;background:currentColor;border-radius:2px}\n.timeline-tab-count{font-size:.75em;line-height:1;padding:3px 5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:5px;font-variant-numeric:tabular-nums}\n.timeline-heading{margin:20px 0 12px}\n.timeline-task-tree>.timeline-heading{margin-top:0}\n.timeline-overview{border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:14px 16px;background:color-mix(in srgb,var(--timeline-status) 3%,var(--dsw-alias-bg-base))}\n.timeline-overview-title{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:16px}\n.timeline-overview-title>strong{font-size:.95em;font-weight:500;line-height:1.4}\n.timeline-overall{display:flex;align-items:center;gap:14px}\n.timeline-overall strong{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2;letter-spacing:-.03em}\n.timeline-overall strong>span{font-size:16px;margin-inline-start:1px;color:var(--dsw-alias-label-secondary)}\n.timeline-progress{height:6px;min-width:0;flex:1;background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l1);border-radius:8px;overflow:hidden}\n.timeline-progress>span{position:relative;display:block;height:100%;background:var(--timeline-status);border-radius:inherit;transition:width 320ms cubic-bezier(.2,.8,.2,1),background-color 180ms ease}\n.timeline-progress[data-segmented]{position:relative;display:flex;isolation:isolate}\n.timeline-progress[data-segmented]>[data-part]{flex:none;min-width:0;border-radius:0;overflow:hidden;transition:width 320ms cubic-bezier(.2,.8,.2,1),filter 120ms ease,box-shadow 120ms ease}\n.timeline-progress[data-segmented]>[data-part=done]{background:var(--dsw-alias-state-success-primary)}\n.timeline-progress[data-segmented]>[data-part=active]{background:var(--dsw-alias-state-business-primary,var(--dsw-alias-link))}\n.timeline-progress[data-segmented]>[data-part=pending]{background:var(--dsw-alias-bg-base)}\n.timeline-progress[data-segmented]>[data-part=blocked]{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-label-secondary) 22%,var(--dsw-alias-bg-base)) 0 3px,var(--dsw-alias-bg-base) 3px 6px)}\n.timeline-progress[data-segmented]>[data-part=done]{border-start-start-radius:inherit;border-end-start-radius:inherit}\n.timeline-progress[data-segmented]>:is([data-part=blocked],[data-part=active],[data-tip=true]){border-start-end-radius:inherit;border-end-end-radius:inherit}\n.timeline-progress[data-segmented]>.timeline-progress-highlight{position:absolute;inset-block:0;inset-inline-start:0;background:transparent;border-radius:inherit;overflow:hidden;pointer-events:none}\n.timeline-progress[data-segmented]:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px}\n.timeline-overall .timeline-progress{height:8px}\n:is(.timeline-overview,.timeline-dock) :is(.timeline-progress:not([data-segmented])[data-status=active]>span,.timeline-progress>[data-flow=true]):after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 15%,color-mix(in srgb,var(--dsw-alias-bg-base) 35%,transparent) 50%,transparent 85%);transform:translateX(-100%);animation:timeline-flow 3s linear infinite}\n@keyframes timeline-flow{to{transform:translateX(100%)}}\n.timeline-task-stats{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:12px;font-size:.78em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-eta{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}\n.timeline-task-controls{display:grid;gap:8px;font-size:.9em}\n.timeline-task-controls>.timeline-task-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr));gap:8px}\n.timeline-playback-anchor{display:flex;align-items:stretch;min-width:0}\n.timeline-playback-anchor:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px;border-radius:var(--dsw-radius-md)}\n.timeline-priority-menu{display:block!important;min-width:0}\n.dsh-timeline .timeline-priority-menu .timeline-task-action{height:100%}\n.dsh-timeline .timeline-task-action{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:auto;min-height:40px;padding:8px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);font-size:inherit;line-height:1.35;text-align:center}\n.timeline-task-action>svg{flex:none}\n.timeline-task-action>span{min-width:0;max-width:100%}\n.dsh-timeline .timeline-task-action[aria-pressed=true]{color:var(--dsw-alias-link);border-color:currentColor;background:color-mix(in srgb,currentColor 8%,var(--dsw-alias-bg-base))}\n.dsh-timeline .timeline-priority-trigger{gap:4px;padding-inline:6px}\n.timeline-priority-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-priority-trigger>svg{color:var(--dsw-alias-label-secondary)}\n.timeline-priority-trigger>.timeline-priority-badge{font-size:inherit}\n.timeline-task-action[data-action=pause] svg{color:var(--dsw-alias-state-warn-primary)}\n.timeline-task-action:is([data-action=resume],[data-action=done]) svg{color:var(--dsw-alias-state-success-primary)}\n.timeline-priority-badge[data-priority=P0]{--timeline-priority:var(--dsw-alias-state-error-primary)}\n.timeline-priority-badge[data-priority=P1]{--timeline-priority:var(--dsw-alias-state-warn-primary)}\n.timeline-priority-badge[data-priority=P2]{--timeline-priority:var(--dsw-alias-state-business-primary)}\n.timeline-priority-badge[data-priority=P3]{--timeline-priority:var(--dsw-alias-label-secondary)}\n.timeline-priority-badge{display:inline-block;flex:none;padding:1px 5px;line-height:1.3;border-radius:4px;font-size:11px;font-weight:500;color:var(--timeline-priority,var(--dsw-alias-label-secondary));background:color-mix(in srgb,currentColor 8%,transparent)}\n.timeline-priority-option{display:flex;align-items:center;gap:8px}\n.timeline-task-controls>small{font-size:inherit;line-height:1.5;overflow-wrap:anywhere}\n.timeline-plan-controls>small{display:block;margin-top:8px;font-size:.82em;line-height:1.5;overflow-wrap:anywhere}\n.dsh-timeline .timeline-playback{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;width:auto;min-width:30px;height:30px;padding:5px 10px 5px 7px;white-space:nowrap;font-size:13px;line-height:1;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,currentColor 8%,transparent)}\n.dsh-timeline .timeline-playback[data-action=pause]{color:var(--dsw-alias-state-warn-primary)}\n.timeline-tree-navigation{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;align-items:center;gap:8px;position:relative;padding-inline:34px;margin:0 0 16px;min-height:44px}\n.timeline-tree-navigation[data-single]{grid-template-columns:minmax(0,1fr)}\n.timeline-tree-label{min-width:0;text-align:center}\n.timeline-tree-label>small{display:block;font-size:.75em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-tree-picker{display:flex;align-items:center;justify-content:center;min-width:0}\n.timeline-tree-picker select{appearance:none;max-width:100%;min-width:0;text-overflow:ellipsis;text-align:center;text-align-last:center;font-weight:500;border:0;background:none;padding:4px 8px;cursor:pointer}\n.timeline-tree-picker select:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}\n.timeline-tree-actions{position:absolute;inset-inline-end:0;top:7px}\n.dsh-timeline .timeline-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;padding:5px;border:0;background:transparent;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}\n.dsh-timeline .timeline-estimate-help{width:24px;height:24px;padding:4px}\n.timeline-tasks,.timeline-tasks ul{list-style:none;padding:0;margin:0}\n.timeline-tasks{padding-bottom:4px}\n.timeline-tasks ul{margin-inline-start:11px;padding-inline-start:12px;border-inline-start:1.5px solid var(--timeline-line)}\n.timeline-tasks ul>li{position:relative}\n.timeline-tasks ul>li:before{content:'';position:absolute;inset-inline-start:-12px;top:26px;width:12px;border-block-start:1.5px solid var(--timeline-line);pointer-events:none}\n.timeline-task{display:flex;align-items:center;gap:6px;min-height:52px;border-radius:var(--dsw-radius-md);padding:4px}\n.timeline-task[data-selected=true]{background:var(--dsw-alias-bg-layer-1)}\n.timeline-disclosure,.timeline-leaf{width:20px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:var(--dsw-alias-label-secondary)}\n.timeline-caret{display:flex;transition:transform .16s ease}\n.timeline-caret[data-expanded=true]{transform:rotate(90deg)}\n.timeline-status-dot{width:6px;height:6px;border:1px solid currentColor;border-radius:50%;corner-shape:round}\n.timeline-leaf{color:var(--timeline-status)}\n.timeline-leaf[data-status=active] .timeline-status-dot{background:currentColor}\n.timeline-task-title{min-width:0;flex:1;text-align:start;border:0;background:none;padding:4px 0}\n.timeline-task-title>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-task-title>small{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:.78em;margin-top:4px}\n.timeline-task-title small>[data-tone]{flex:none;font-size:11px;padding:0 6px;line-height:16px}\n.timeline-task-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-task .timeline-progress{flex:none;width:40px;height:4px}\n.timeline-percent{font-size:.78em;font-variant-numeric:tabular-nums;min-width:8ch;flex:none;text-align:end;color:var(--dsw-alias-label-secondary)}\n.timeline-dock{box-sizing:border-box;width:calc(100% - 2 * var(--dsh-composer-side-clearance) - 4 * var(--dsh-composer-dock-inset));margin:0 auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}\n.timeline-dock *{box-sizing:border-box}\n.timeline-dock-bar{display:flex;align-items:center;gap:10px;max-width:calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset));height:36px;margin:0 auto;padding:4px 5px 4px 12px}\n.timeline-annotation-editor{--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.timeline-dock-bar,.timeline-annotation-editor{position:relative;isolation:isolate;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);box-shadow:var(--dsw-elevation-panel)}\n.timeline-dock-bar:before,.timeline-annotation-editor:before{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--dsw-specific-menu);backdrop-filter:var(--dsw-menu-backdrop-filter);pointer-events:none}\n.timeline-dock-bar{cursor:pointer;user-select:none}\n.timeline-dock-highlight{position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--dsw-alias-interactive-bg-hover);opacity:0;transition:opacity 120ms ease;pointer-events:none}\n.timeline-dock-bar:active>.timeline-dock-highlight{opacity:1;background:var(--dsw-alias-interactive-bg-active)}\n.timeline-dock .timeline-dock-toggle:active:not(:disabled){background:transparent}\n.timeline-dock-bar>.timeline-dock-remove:active~.timeline-dock-highlight{opacity:0}\n.timeline-dock-title{flex:0 1 auto;min-width:0;max-width:min(30%,18ch);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}\n.timeline-dock .timeline-progress{flex:1;min-width:24px;height:8px}\n.timeline-dock-percent{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-dock-action{flex:none;width:28px;height:28px;padding:0;border-radius:999px;corner-shape:round;color:var(--dsw-alias-label-secondary)}\n.timeline-dock-label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n.timeline-dock-close{display:none}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-open{display:none}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-close{display:block}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-action svg{transform:rotate(180deg)}\n.timeline-dock button:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:2px}\n .timeline-scroll-hint{margin:0 0 14px!important;line-height:1.5}\n.timeline-column-headers,.timeline-columns{display:grid;transition:grid-template-columns 210ms cubic-bezier(.2,.8,.2,1)}\n.timeline-column-headers{overflow:hidden;scrollbar-gutter:stable;border:1.25px solid var(--timeline-border);border-bottom:0;border-radius:var(--dsw-radius-md) var(--dsw-radius-md) 0 0;background:var(--dsw-alias-bg-base)}\n.timeline-column-headers button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:38px;padding:6px 2px;border:0;border-inline-start:0.5px solid var(--dsw-alias-border-l1);background:none;color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap}\n.timeline-column-headers button strong{font-weight:500;overflow:hidden;text-overflow:clip}\n.timeline-column-headers button[aria-pressed=true]{color:var(--dsw-alias-label-primary);box-shadow:inset 0 -2px var(--timeline-level);background:color-mix(in srgb,var(--timeline-level) 5%,var(--dsw-alias-bg-base))}\n.timeline-column-headers button[data-history=true] .timeline-level-dot{background:transparent;box-shadow:inset 0 0 0 1px var(--timeline-level)}\n.timeline-ruler-heading{align-self:center;font-size:10px;text-align:center;color:var(--dsw-alias-label-secondary)}\n.timeline-level-dot{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;corner-shape:round;background:var(--timeline-level)}\n.timeline-viewport{position:relative}\n.timeline-table-scroll{overflow-x:auto}\n.timeline-font-metric{position:absolute;width:1em;height:1em;visibility:hidden;pointer-events:none}\n.timeline-scroll{height:clamp(280px,55vh,560px);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none;border:1.25px solid var(--timeline-border);border-radius:0 0 var(--dsw-radius-md) var(--dsw-radius-md)}\n.timeline-canvas{position:relative;min-width:0}\n.timeline-now{position:absolute;inset-inline-start:0;top:0;z-index:3;width:51px;border-top:1px solid var(--dsw-alias-link);padding:3px 2px;background:var(--dsw-alias-bg-base);font-size:9px;line-height:12px;color:var(--dsw-alias-link);pointer-events:none}\n.timeline-tick{position:absolute;inset-inline:0;border-top:0.5px solid var(--dsw-alias-border-l1);pointer-events:none}\n.timeline-tick time{position:absolute;inset-inline-start:3px;top:-7px;width:45px;line-height:12px;font-size:9px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base)}\n.timeline-tick-major{border-top-color:color-mix(in srgb,var(--dsw-alias-label-secondary) 35%,var(--dsw-alias-border-l1))}\n.timeline-tick-major time{font-weight:500;color:var(--dsw-alias-label-primary)}\n.timeline-tick-minor{border-top-color:color-mix(in srgb,var(--dsw-alias-border-l1) 55%,transparent)}\n.timeline-tick-minor time{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}\n.timeline-columns{position:absolute;inset:0;z-index:2;pointer-events:none}\n.timeline-column{position:relative;min-width:0;border-inline-start:0.5px solid var(--dsw-alias-border-l1);container-type:inline-size}\n.timeline-column[data-focused=true]{background:color-mix(in srgb,var(--timeline-level) 2%,transparent)}\n.timeline-block{position:absolute;display:block;inset-inline:3px;min-width:0;overflow:hidden;border:0.5px solid color-mix(in srgb,var(--timeline-level) 35%,var(--dsw-alias-border-l1));border-inline-start:3px solid var(--timeline-level);border-radius:5px;text-align:start;color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--timeline-level) 8%,var(--dsw-alias-bg-base));padding:0;pointer-events:auto}\n.timeline-block[data-needs-focus=true]{cursor:zoom-in}\n.timeline-block[data-density=bar]{border-block:0;border-radius:1px}\n.timeline-block:focus-visible{z-index:4}\n.timeline-block:not([data-density=bar]):focus-visible{outline-offset:-2px!important}\n.timeline-block-content{position:absolute;inset-inline:0;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px 8px;line-height:1.5;overflow:hidden;max-height:100%}\n.timeline-block-open,.timeline-block-mark{display:none}\n.timeline-block[data-density=compact] .timeline-block-content{padding:2px 6px}\n.timeline-block[data-density=compact] .timeline-block-copy{display:block;white-space:nowrap;text-overflow:ellipsis}\n.timeline-block[data-density=bar] .timeline-block-content{height:100%;padding:0;justify-content:center}\n.timeline-block[data-density=bar] .timeline-block-mark{display:block;text-align:center;line-height:0;font-size:14px}\n@container(max-width:120px){.timeline-block:not([data-density=bar]) .timeline-block-copy,.timeline-block .timeline-block-time{display:none}.timeline-block:not([data-density=bar]) .timeline-block-content{padding:2px}.timeline-block:not([data-density=bar]) .timeline-block-open{display:block;text-align:center;white-space:nowrap;font-size:.8em;line-height:1.5}}\n@container(max-width:64px){.timeline-block:not([data-density=bar]) .timeline-block-open{font-size:0}.timeline-block-open:after{content:'↗';font-size:14px}}\n.timeline-block-time{display:block;flex:none;font-size:.8em;line-height:1.4;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-block-copy{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}\n.timeline-block[data-source=no-activity]{border-inline-start-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1)}\n.dsh-timeline .timeline-return-now{position:absolute;z-index:6;inset-inline-end:18px;bottom:12px;display:flex;align-items:center;gap:6px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);border-radius:24px;box-shadow:0 3px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);padding:7px 12px;font-size:11px}\n.timeline-detail-header{display:flex;align-items:center;gap:8px;margin:0 0 12px}\n.timeline-detail-header>h2{flex:1;min-width:0;font-size:1.05em}\n.timeline-detail-header>.timeline-icon-button{margin-inline-start:-6px}\n.timeline-detail-page>.timeline-details{margin:0;padding:0;border:0}\n.dsh-timeline[data-detail]{display:flex;flex-direction:column;overflow:hidden}\n.dsh-timeline[data-detail]>.timeline-panel-header,.dsh-timeline[data-detail]>.timeline-tabs{flex:none}\n.dsh-timeline[data-detail]>[role=tabpanel]{display:flex;flex-direction:column;flex:1;min-height:0}\n.timeline-detail-page,.timeline-detail-layout{display:flex;flex-direction:column;flex:1;min-height:0}\n.timeline-detail-layout>.timeline-detail-header{flex:none}\n.timeline-detail-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 2px 12px;scroll-padding-block:12px}\n.timeline-detail-actions{flex:none;padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.timeline-annotations{margin-top:20px;padding-top:16px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n:is(.timeline-discussion-history,.timeline-task-history){margin-top:20px;border-top:1px solid var(--timeline-border);padding-top:10px}\n.timeline-discussion-history{margin-top:28px;border-top-width:2px}\n:is(.timeline-discussion-history,.timeline-task-history)>summary{width:fit-content;min-height:30px;padding:4px 6px;cursor:pointer;color:var(--dsw-alias-label-secondary);border-radius:var(--dsw-radius-md);transition:background-color 140ms ease,color 140ms ease}\n.timeline-task-history>.timeline-annotation-list{margin-top:12px!important}\n.timeline-discussion-history .timeline-annotations{margin-top:12px;padding-top:0;border:0}\n.timeline-discussion-history .timeline-annotations>h3{display:none}\n.timeline-annotation-target{font-size:.85em;font-weight:500;line-height:1.5;margin:0 0 8px!important}\n.timeline-annotations>h3{margin-bottom:12px;font-weight:500}\n.timeline-annotation-list{list-style:none!important;padding:0!important;margin:0!important;display:grid;gap:12px}\n.timeline-annotation{padding:12px;border:1px solid var(--timeline-border);border-radius:var(--dsw-radius-md)}\n.timeline-annotation-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:.85em}\n.timeline-annotation-heading strong{font-weight:500}\n.timeline-annotation-heading time{flex:1;color:var(--dsw-alias-label-secondary);font-size:.9em}\n.timeline-annotation-heading [data-tone]{font-size:11px;white-space:nowrap}\n.timeline-annotation-reply{margin-top:12px;padding:10px 12px;border-inline-start:2px solid var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 4%,transparent);border-radius:var(--dsw-radius-md)}\n.timeline-annotation-editor{display:grid;gap:8px;margin-bottom:10px;padding:12px;animation:timeline-enter 160ms ease-out}\n.timeline-annotation-editor>label{font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-annotation-editor textarea{width:100%;min-height:64px;max-height:min(24vh,180px);resize:vertical;border:0;border-radius:var(--dsw-radius-md);background:transparent;padding:6px 0;line-height:1.5}\n.dsh-timeline .timeline-annotation-editor textarea:focus-visible{outline:none}\n.timeline-annotation-editor:focus-within{outline:2px solid var(--dsw-alias-link);outline-offset:1px}\n.timeline-annotation-editor>div{display:flex;justify-content:flex-end;gap:8px}\n.timeline-annotation-count{margin-inline-end:auto;align-self:center;font-size:.8em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-report-note{font-size:.9em!important}\n.timeline-report-link{display:flex;align-items:center;gap:10px;width:100%;text-align:start;background:none;border:0;border-radius:var(--dsw-radius-md);padding:8px;min-height:36px}\n.timeline-report-link time{flex:none;font-size:.8em;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-report-link>span:not(.timeline-level-dot){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-details{margin-top:12px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-details .timeline-heading{margin:4px 0 8px}\n.timeline-empty{padding:24px 16px;text-align:center;border:1.5px dashed var(--timeline-border);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}\n.timeline-summary{padding:16px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md)}\n.timeline-summary:has(.timeline-detail-header){border-top:3px solid var(--timeline-level)}\n.timeline-summary [data-section=uncertainties] h4{border-inline-start:3px solid var(--dsw-alias-state-warn-primary);padding-inline-start:8px}\n.timeline-summary [data-section=userActions] h4{border-inline-start:3px solid var(--dsw-alias-state-business-primary);padding-inline-start:8px}\n.timeline-details ul{padding-inline-start:20px;margin:4px 0}\n.timeline-details li{margin:6px 0}\n.timeline-report-meta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--dsw-alias-label-secondary);font-size:.8em}\n.timeline-markdown{min-width:0;margin-block:8px}\n.timeline-settings{container-type:inline-size;height:auto;overflow:visible;padding:0 0 24px}\n.timeline-page-header{margin-block:0 16px}\n.timeline-page-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}\n.timeline-settings h2{font-size:16px;font-weight:500;margin:0}\n.timeline-settings h3{font-size:14px;font-weight:500;margin:0 0 12px}\n.timeline-settings-section{padding-block:20px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-settings-section>h2{margin-block-end:16px}\n.timeline-save-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-inline-start:auto}\n.timeline-save-actions>span{max-width:260px}\n.dsh-timeline .timeline-primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);padding:8px 14px;border-radius:var(--dsw-radius-md);white-space:nowrap}\n.timeline-config-controls{display:flex;align-items:start;gap:24px 40px;flex-wrap:wrap}\n.timeline-setting,.timeline-switch-control{display:grid;gap:6px;font-size:.9em;min-width:0}\n.timeline-setting-label{display:flex;align-items:center;gap:6px}\n.timeline-option-help{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:none;color:var(--dsw-alias-label-secondary)}\n.timeline-option-help:focus-visible{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.timeline-switch-row{display:flex;align-items:center;min-height:max(34px,calc(1.5em + 14px))}\n.timeline-switch-control+.timeline-config-layout{margin-block-start:20px}\n.timeline-reminder-input{display:flex;align-items:center;gap:8px;white-space:nowrap}\n.timeline-task-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));gap:8px;width:100%;margin:16px 0}\n.timeline-task-metrics div{display:grid;align-content:start;gap:6px;padding:12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}\n.timeline-task-metrics dt{display:flex;align-items:center;gap:2px;color:var(--dsw-alias-label-secondary);font-size:.8em}\n.timeline-task-metrics dt>.timeline-estimate-help{margin-block:-4px}\n.timeline-task-metrics dd{margin:0;font-size:1.1em;font-weight:500;line-height:1.35;font-variant-numeric:tabular-nums}\n.dsh-timeline input[type=number]{width:88px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);border-radius:var(--dsw-radius-md);padding:7px 8px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}\n.timeline-settings :is(input[type=number],select){height:max(34px,calc(1.5em + 14px));line-height:1.5;padding-block:6px}\n.timeline-config-layout{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:28px}\n.timeline-levels>p{margin-bottom:20px}\n.timeline-level-list{display:grid;gap:4px;container-type:inline-size}\n.timeline-level-row{display:grid;grid-template-columns:minmax(72px,1fr) auto 30px;align-items:center;gap:8px;position:relative;min-height:72px;border:1.25px solid var(--timeline-border);border-radius:var(--dsw-radius-md);padding:12px}\n.timeline-level-row:has(.timeline-level-choice[aria-pressed=true]){background:var(--dsw-alias-bg-layer-1);border-color:var(--timeline-level)}\n.timeline-level-choice{display:flex;align-items:center;gap:8px;width:100%;min-width:0;border:1px solid transparent;background:none;text-align:start;border-radius:var(--dsw-radius-md);padding:0}\n.timeline-global-choice{display:block;width:100%;min-height:72px;padding:12px 16px;margin:0 0 14px;border:1.25px solid var(--timeline-border);border-radius:var(--dsw-radius-md);background:none;text-align:start}\n.timeline-global-choice[aria-pressed=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-link)}\n.timeline-global-choice strong,.timeline-global-choice small{display:block}\n.timeline-global-choice small{font-size:.78em;color:var(--dsw-alias-label-secondary);margin-top:3px}\n.timeline-period-input{display:flex;align-items:center;gap:4px;white-space:nowrap}\n.timeline-period-input input[type=number]{width:4.3em;min-width:0;padding:6px 4px}\n.timeline-period-input select{width:5.1em;padding:6px 4px;white-space:nowrap;flex:none}\n.dsh-timeline .timeline-delete{color:var(--dsw-alias-state-error-primary)}\n.timeline-add-level{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border:1.5px dashed var(--timeline-border);border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary)}\n.timeline-level-marker{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border:0.5px solid color-mix(in srgb,var(--timeline-level) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--timeline-level) 10%,transparent);border-radius:50%;corner-shape:round;font-size:.8em;color:var(--dsw-alias-label-primary)}\n.timeline-level-choice strong,.timeline-level-choice small{display:block}\n.timeline-level-choice small{font-size:.78em;color:var(--dsw-alias-label-secondary);margin-top:2px}\n.timeline-prompt-editor{min-width:0}\n.timeline-prompt-editor .timeline-heading{margin-top:0;align-items:start}\n.timeline-prompt-editor textarea,.timeline-task-prompt textarea{display:block;width:100%;resize:vertical;line-height:1.65;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:16px}\n.timeline-prompt-editor textarea{min-height:340px;margin-top:16px}\n.timeline-task-prompt{display:grid;gap:8px}\n.timeline-task-prompt .timeline-heading{margin:0;align-items:center}\n.timeline-task-prompt h2,.timeline-task-prompt>p{margin:0}\n.timeline-prompt-editor textarea::placeholder{color:var(--dsw-alias-label-secondary);opacity:.7}\n.timeline-prompt-foot{margin-top:10px;text-align:end;font-variant-numeric:tabular-nums}\n@container(max-width:720px){.timeline-config-layout{grid-template-columns:1fr;gap:24px}.timeline-level-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr))}.timeline-prompt-editor textarea{min-height:260px}}\n@container(max-width:22em){.timeline-level-choice{grid-column:1/3}.timeline-period-input{grid-column:1/-1;grid-row:2}.timeline-level-row>.timeline-delete{grid-column:3;grid-row:1}}\n@media (hover: hover) {\n  .timeline-card-open:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-primary)!important}\n  .timeline-card-task:hover,.timeline-card-more:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .timeline-dock-bar:hover>.timeline-dock-highlight{opacity:1}\n  .timeline-dock .timeline-dock-toggle:hover:not(:disabled){background:transparent}\n  .timeline-dock-bar>.timeline-dock-remove:hover~.timeline-dock-highlight{opacity:0}\n  .timeline-progress[data-segmented]>[data-part]:hover{position:relative;z-index:1;filter:brightness(1.1);box-shadow:inset 0 0 0 1px var(--dsw-alias-label-primary)}\n  .dsh-timeline .timeline-task-action:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .dsh-timeline .timeline-playback:hover{background:color-mix(in srgb,currentColor 15%,transparent)}\n  .timeline-tree-picker select:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .dsh-timeline .timeline-icon-button:hover{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n  .timeline-task:hover{background:var(--dsw-alias-bg-layer-1)}\n  .timeline-block:hover{background:color-mix(in srgb,var(--timeline-level) 13%,var(--dsw-alias-bg-base))}\n  :is(.timeline-discussion-history,.timeline-task-history)>summary:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n  .timeline-report-link:hover{background:var(--dsw-alias-bg-layer-1)}\n  .timeline-option-help:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n  .dsh-timeline .timeline-delete:hover{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,currentColor 8%,transparent)}\n  .timeline-add-level:hover{border-color:var(--dsw-alias-link);color:var(--dsw-alias-link);background:var(--dsw-alias-bg-layer-1)}\n}\n@media(prefers-reduced-motion:reduce){:is(.dsh-timeline,.timeline-dock,.timeline-tool-update),:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *,:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *::before,:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}\n" } } }),
+  meta: () => ({ stylesheets: { 'src/client/timeline.css': { text: () => "/* Use Harness semantic tokens across themes. */\n.mek-timeline-conflict{margin:0 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-primary)}\n.mek-timeline-conflict p{margin:6px 0;color:var(--dsw-alias-label-secondary)}\n.mek-timeline-conflict button{margin-top:4px}\n.timeline-tool-update{container-type:inline-size;container-name:timeline-card;color:var(--dsw-alias-label-primary);font-size:var(--dsh-content-font-size,13px);line-height:1.5}\n.timeline-tool-update *{box-sizing:border-box}\n.timeline-tool-summary{display:flex;align-items:center;gap:8px;min-width:0;margin-inline-start:8px;color:var(--dsw-alias-label-secondary)}\n.timeline-tool-summary>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-tool-summary>span:last-child{flex:none;font-variant-numeric:tabular-nums;white-space:nowrap}\n.timeline-card-open{display:inline-flex!important;align-items:center;justify-content:center;width:24px!important;height:24px!important;padding:4px!important;border:0!important;background:none!important;color:var(--dsw-alias-label-tertiary)!important}\n.timeline-task-card{margin:6px 0 12px 22px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-specific-sidebar-fill);overflow:hidden;padding-top:12px}\n.timeline-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-inline:14px}\n.timeline-card-heading>strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;font-weight:500}\n.timeline-card-heading>strong>svg{flex:none;color:var(--dsw-alias-label-secondary)}\n.timeline-card-heading>strong>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-progress{display:flex;align-items:baseline;gap:8px;flex:none;font-variant-numeric:tabular-nums;white-space:nowrap}\n.timeline-card-progress>svg{align-self:center;color:var(--dsw-alias-label-tertiary)}\n.timeline-card-progress>strong{font-size:26px;line-height:30px;font-weight:500;color:var(--dsw-alias-label-secondary)}\n.timeline-card-progress>strong:last-child{color:var(--dsw-alias-label-primary)}\n.timeline-task-card[data-increased=true] .timeline-card-progress>strong:last-child{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-label-primary))}\n.timeline-card-progress>strong>span{font-size:13px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 14px 10px;font-size:11px;line-height:18px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-meta>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-meta>span:last-child{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}\n.timeline-card-tasks{list-style:none;margin:0;padding:4px 8px 6px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-card-tasks>li+li{border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-card-task{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:5px 6px;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-primary);font:inherit;text-align:start;cursor:pointer;transition:background-color 120ms ease}\n.timeline-tool-update :is(button,[role=button]):focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:2px}\n.timeline-card-status{display:flex;align-items:center;justify-content:center;flex:none;width:14px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task[data-status=done] .timeline-card-status{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-label-primary))}\n.timeline-card-task[data-status=active] .timeline-card-status{color:var(--dsw-alias-state-business-primary)}\n.timeline-card-task[data-status=blocked] .timeline-card-status{color:var(--dsw-alias-state-warn-primary)}\n.timeline-card-task-copy{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;overflow:hidden}\n.timeline-card-task-copy>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-card-task-copy>span:first-child{flex:none;max-width:55%;font-size:12px}\n.timeline-card-task-copy>span:last-child{min-width:0;flex:1;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task-progress{display:flex;align-items:center;gap:5px;flex:none;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-card-task-progress>span:last-child{color:var(--dsw-alias-label-primary)}\n.timeline-card-state{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.timeline-card-task[data-status=blocked] .timeline-card-state{padding:0 4px;border-radius:4px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-label-primary)}\n.timeline-card-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:32px;border:0;border-top:0.5px solid var(--dsw-alias-border-l1);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer}\n.timeline-card-raw,.timeline-card-failure{margin:6px 0 12px 22px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px}\n.timeline-card-failure{color:var(--dsw-alias-state-error-primary)}\n.timeline-card-inspect{margin-inline-start:22px}\n@container timeline-card (max-width:600px){.timeline-task-card{margin-inline-start:0}.timeline-card-heading{gap:8px;padding-inline:12px}.timeline-card-heading>strong{font-size:12px}.timeline-card-progress{gap:5px}.timeline-card-progress>strong{font-size:23px}.timeline-card-meta{margin-inline:12px;font-size:10px}.timeline-card-task{gap:6px}.timeline-card-task-copy{gap:6px}.timeline-card-task-copy>span:first-child{font-size:11px}.timeline-card-task-copy>span:last-child,.timeline-card-task-progress{font-size:10px}}\n@container timeline-card (max-width:360px){.timeline-card-heading{flex-wrap:wrap}.timeline-card-heading>strong{width:100%}.timeline-card-progress{margin-inline-start:auto}.timeline-card-meta{flex-wrap:wrap}.timeline-card-meta>span:last-child{margin-inline-start:auto}.timeline-card-task-progress>span:first-child:not(:last-child),.timeline-card-task-progress>svg{display:none}}\n.dsh-timeline{--timeline-level:var(--dsw-alias-chart-messages);--timeline-border:color-mix(in srgb,var(--dsw-alias-label-secondary) 35%,var(--dsw-alias-border-l1));--timeline-line:color-mix(in srgb,var(--dsw-alias-label-secondary) 50%,var(--dsw-alias-border-l1));--timeline-status:var(--dsw-alias-label-secondary);box-sizing:border-box;height:100%;overflow:auto;padding:16px;color:var(--dsw-alias-label-primary);font-size:var(--dsh-content-font-size,13px);line-height:1.5;overflow-wrap:anywhere}\n.dsh-timeline *{box-sizing:border-box}\n.dsh-timeline [data-level=\"0\"]{--timeline-level:var(--dsw-alias-chart-messages)}\n.dsh-timeline [data-level=\"1\"]{--timeline-level:var(--dsw-alias-state-success-primary)}\n.dsh-timeline [data-level=\"2\"]{--timeline-level:var(--dsw-alias-state-done-primary)}\n.dsh-timeline [data-level=\"3\"]{--timeline-level:var(--dsw-alias-state-warn-primary)}\n.dsh-timeline [data-level=\"4\"]{--timeline-level:var(--dsw-alias-state-error-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=done]{--timeline-status:var(--dsw-alias-state-success-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=active]{--timeline-status:var(--dsw-alias-state-business-primary,var(--dsw-alias-link))}\n:is(.dsh-timeline,.timeline-dock) [data-status=blocked]{--timeline-status:var(--dsw-alias-state-warn-primary)}\n:is(.dsh-timeline,.timeline-dock) [data-status=paused],:is(.dsh-timeline,.timeline-dock) [data-status=pending]{--timeline-status:var(--dsw-alias-label-secondary)}\n.dsh-timeline h1,.dsh-timeline h2,.dsh-timeline h3,.dsh-timeline h4{font:inherit;font-weight:500;margin:0}\n.dsh-timeline h4{margin-block:12px 4px}\n.dsh-timeline p{margin:8px 0}\n.dsh-timeline button,.dsh-timeline select,.dsh-timeline input,.dsh-timeline textarea{font:inherit;color:inherit}\n.dsh-timeline button{cursor:pointer}\n.dsh-timeline :is(button,select,input,textarea),.timeline-dock-action{transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}\n.timeline-dock-action svg{transition:transform 180ms ease}\n.timeline-task-tree,.timeline-detail-page,.timeline-viewport,.timeline-return-now{animation:timeline-enter 150ms ease-out}\n@keyframes timeline-enter{from{opacity:.65}to{opacity:1}}\n.dsh-timeline button:disabled{cursor:default;opacity:.5}\n.dsh-timeline :is(button,select,input,textarea,a,summary):focus-visible,.timeline-scroll:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px}\n.dsh-timeline select{background:var(--dsw-alias-bg-base);border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:5px 8px}\n.timeline-muted{font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-error,.timeline-notice{font-size:.9em;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:var(--dsw-radius-md);background:color-mix(in srgb,currentColor 5%,transparent)}\n.timeline-error{color:var(--dsw-alias-state-error-primary)}\n.timeline-notice{color:var(--dsw-alias-label-secondary)}\n.timeline-transfer{font-size:var(--dsh-content-font-size,13px);overflow-wrap:anywhere}\n.timeline-transfer-options{display:grid;gap:12px}\n.timeline-transfer-options label{display:flex;align-items:center;gap:8px}\n.timeline-delete{color:var(--dsw-alias-state-error-primary)!important}\n.timeline-panel-header,.timeline-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}\n.timeline-panel-header{padding-bottom:16px}\n.timeline-panel-header strong,.timeline-panel-header small{display:block}\n.timeline-panel-header small{margin-top:2px;font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-tabs{display:flex;border-bottom:0.5px solid var(--dsw-alias-border-l1);gap:20px;margin-bottom:20px}\n.timeline-tabs>button{display:flex;align-items:center;gap:6px;position:relative;border:0;background:none;color:var(--dsw-alias-label-secondary);padding:10px 0 12px;font-weight:500}\n.timeline-tabs>button[aria-selected=true]{color:var(--dsw-alias-link)}\n.timeline-tabs>button[aria-selected=true]:after{content:'';position:absolute;height:2px;inset-inline:0;bottom:-1px;background:currentColor;border-radius:2px}\n.timeline-tab-count{font-size:.75em;line-height:1;padding:3px 5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:5px;font-variant-numeric:tabular-nums}\n.timeline-heading{margin:20px 0 12px}\n.timeline-task-tree>.timeline-heading{margin-top:0}\n.timeline-overview{border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:14px 16px;background:color-mix(in srgb,var(--timeline-status) 3%,var(--dsw-alias-bg-base))}\n.timeline-overview-title{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:16px}\n.timeline-overview-title>strong{font-size:.95em;font-weight:500;line-height:1.4}\n.timeline-overall{display:flex;align-items:center;gap:14px}\n.timeline-overall strong{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2;letter-spacing:-.03em}\n.timeline-overall strong>span{font-size:16px;margin-inline-start:1px;color:var(--dsw-alias-label-secondary)}\n.timeline-progress{height:6px;min-width:0;flex:1;background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l1);border-radius:8px;overflow:hidden}\n.timeline-progress>span{position:relative;display:block;height:100%;background:var(--timeline-status);border-radius:inherit;transition:width 320ms cubic-bezier(.2,.8,.2,1),background-color 180ms ease}\n.timeline-progress[data-segmented]{position:relative;display:flex;isolation:isolate}\n.timeline-progress[data-segmented]>[data-part]{flex:none;min-width:0;border-radius:0;overflow:hidden;transition:width 320ms cubic-bezier(.2,.8,.2,1),filter 120ms ease,box-shadow 120ms ease}\n.timeline-progress[data-segmented]>[data-part=done]{background:var(--dsw-alias-state-success-primary)}\n.timeline-progress[data-segmented]>[data-part=active]{background:var(--dsw-alias-state-business-primary,var(--dsw-alias-link))}\n.timeline-progress[data-segmented]>[data-part=pending]{background:var(--dsw-alias-bg-base)}\n.timeline-progress[data-segmented]>[data-part=blocked]{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-label-secondary) 22%,var(--dsw-alias-bg-base)) 0 3px,var(--dsw-alias-bg-base) 3px 6px)}\n.timeline-progress[data-segmented]>[data-part=done]{border-start-start-radius:inherit;border-end-start-radius:inherit}\n.timeline-progress[data-segmented]>:is([data-part=blocked],[data-part=active],[data-tip=true]){border-start-end-radius:inherit;border-end-end-radius:inherit}\n.timeline-progress[data-segmented]>.timeline-progress-highlight{position:absolute;inset-block:0;inset-inline-start:0;background:transparent;border-radius:inherit;overflow:hidden;pointer-events:none}\n.timeline-progress[data-segmented]:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px}\n.timeline-overall .timeline-progress{height:8px}\n:is(.timeline-overview,.timeline-dock) :is(.timeline-progress:not([data-segmented])[data-status=active]>span,.timeline-progress>[data-flow=true]):after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 15%,color-mix(in srgb,var(--dsw-alias-bg-base) 35%,transparent) 50%,transparent 85%);transform:translateX(-100%);animation:timeline-flow 3s linear infinite}\n@keyframes timeline-flow{to{transform:translateX(100%)}}\n.timeline-task-stats{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:12px;font-size:.78em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-eta{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}\n.timeline-task-controls{display:grid;gap:8px;font-size:.9em}\n.timeline-task-controls>.timeline-task-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr));gap:8px}\n.timeline-playback-anchor{display:flex;align-items:stretch;min-width:0}\n.timeline-playback-anchor:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:3px;border-radius:var(--dsw-radius-md)}\n.timeline-priority-menu{display:block!important;min-width:0}\n.dsh-timeline .timeline-priority-menu .timeline-task-action{height:100%}\n.dsh-timeline .timeline-task-action{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:auto;min-height:40px;padding:8px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);font-size:inherit;line-height:1.35;text-align:center}\n.timeline-playback-pending{font-weight:500;letter-spacing:.08em;line-height:1;color:var(--dsw-alias-label-secondary)}\n.timeline-playback-retry{position:absolute;top:3px;inset-inline-end:3px;width:5px;height:5px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-state-warn-primary)}\n.timeline-task-action>svg{flex:none}\n.timeline-task-action>span{min-width:0;max-width:100%}\n.dsh-timeline .timeline-task-action[aria-pressed=true]{color:var(--dsw-alias-link);border-color:currentColor;background:color-mix(in srgb,currentColor 8%,var(--dsw-alias-bg-base))}\n.dsh-timeline .timeline-priority-trigger{gap:4px;padding-inline:6px}\n.timeline-priority-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-priority-trigger>svg{color:var(--dsw-alias-label-secondary)}\n.timeline-priority-trigger>.timeline-priority-badge{font-size:inherit}\n.timeline-task-action[data-action=pause] svg{color:var(--dsw-alias-state-warn-primary)}\n.timeline-task-action:is([data-action=resume],[data-action=done]) svg{color:var(--dsw-alias-state-success-primary)}\n.timeline-priority-badge[data-priority=P0]{--timeline-priority:var(--dsw-alias-state-error-primary)}\n.timeline-priority-badge[data-priority=P1]{--timeline-priority:var(--dsw-alias-state-warn-primary)}\n.timeline-priority-badge[data-priority=P2]{--timeline-priority:var(--dsw-alias-state-business-primary)}\n.timeline-priority-badge[data-priority=P3]{--timeline-priority:var(--dsw-alias-label-secondary)}\n.timeline-priority-badge{display:inline-block;flex:none;padding:1px 5px;line-height:1.3;border-radius:4px;font-size:11px;font-weight:500;color:var(--timeline-priority,var(--dsw-alias-label-secondary));background:color-mix(in srgb,currentColor 8%,transparent)}\n.timeline-priority-option{display:flex;align-items:center;gap:8px}\n.timeline-task-controls>small{font-size:inherit;line-height:1.5;overflow-wrap:anywhere}\n.timeline-plan-controls>small{display:block;margin-top:8px;font-size:.82em;line-height:1.5;overflow-wrap:anywhere}\n.dsh-timeline .timeline-playback{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;padding:0;white-space:nowrap;font-size:13px;line-height:1;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,currentColor 8%,transparent)}\n.dsh-timeline .timeline-playback[data-action=pause]{color:var(--dsw-alias-state-warn-primary)}\n.timeline-tree-navigation{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;align-items:center;gap:8px;position:relative;padding-inline:34px;margin:0 0 16px;min-height:44px}\n.timeline-tree-navigation[data-single]{grid-template-columns:minmax(0,1fr)}\n.timeline-tree-label{min-width:0;text-align:center}\n.timeline-tree-label>small{display:block;font-size:.75em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-tree-picker{display:flex;align-items:center;justify-content:center;min-width:0}\n.timeline-tree-picker select{appearance:none;max-width:100%;min-width:0;text-overflow:ellipsis;text-align:center;text-align-last:center;font-weight:500;border:0;background:none;padding:4px 8px;cursor:pointer}\n.timeline-tree-picker select:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}\n.timeline-tree-actions{position:absolute;inset-inline-end:0;top:7px}\n.dsh-timeline .timeline-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;padding:5px;border:0;background:transparent;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}\n.dsh-timeline .timeline-estimate-help{width:24px;height:24px;padding:4px}\n.timeline-tasks,.timeline-tasks ul{list-style:none;padding:0;margin:0}\n.timeline-tasks{padding-bottom:4px}\n.timeline-tasks ul{margin-inline-start:11px;padding-inline-start:12px;border-inline-start:1.5px solid var(--timeline-line)}\n.timeline-tasks ul>li{position:relative}\n.timeline-tasks ul>li:before{content:'';position:absolute;inset-inline-start:-12px;top:26px;width:12px;border-block-start:1.5px solid var(--timeline-line);pointer-events:none}\n.timeline-task{display:flex;align-items:center;gap:6px;min-height:52px;border-radius:var(--dsw-radius-md);padding:4px}\n.timeline-task[data-selected=true]{background:var(--dsw-alias-bg-layer-1)}\n.timeline-disclosure,.timeline-leaf{width:20px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;border:0;background:none;padding:0;color:var(--dsw-alias-label-secondary)}\n.timeline-caret{display:flex;transition:transform .16s ease}\n.timeline-caret[data-expanded=true]{transform:rotate(90deg)}\n.timeline-status-dot{width:6px;height:6px;border:1px solid currentColor;border-radius:50%;corner-shape:round}\n.timeline-leaf{color:var(--timeline-status)}\n.timeline-leaf[data-status=active] .timeline-status-dot{background:currentColor}\n.timeline-task-title{min-width:0;flex:1;text-align:start;border:0;background:none;padding:4px 0}\n.timeline-task-title>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-task-title>small{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:.78em;margin-top:4px}\n.timeline-task-title small>[data-tone]{flex:none;font-size:11px;padding:0 6px;line-height:16px}\n.timeline-task-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-task .timeline-progress{flex:none;width:40px;height:4px}\n.timeline-percent{font-size:.78em;font-variant-numeric:tabular-nums;min-width:8ch;flex:none;text-align:end;color:var(--dsw-alias-label-secondary)}\n.timeline-dock{box-sizing:border-box;width:calc(100% - 2 * var(--dsh-composer-side-clearance) - 4 * var(--dsh-composer-dock-inset));margin:0 auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}\n.timeline-dock *{box-sizing:border-box}\n.timeline-dock-bar{display:flex;align-items:center;gap:10px;max-width:calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset));height:36px;margin:0 auto;padding:4px 5px 4px 12px}\n.timeline-annotation-editor{--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.timeline-dock-bar,.timeline-annotation-editor{position:relative;isolation:isolate;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);box-shadow:var(--dsw-elevation-panel)}\n.timeline-dock-bar:before,.timeline-annotation-editor:before{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--dsw-specific-menu);backdrop-filter:var(--dsw-menu-backdrop-filter);pointer-events:none}\n.timeline-dock-bar{cursor:pointer;user-select:none}\n.timeline-dock-highlight{position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--dsw-alias-interactive-bg-hover);opacity:0;transition:opacity 120ms ease;pointer-events:none}\n.timeline-dock-bar:active>.timeline-dock-highlight{opacity:1;background:var(--dsw-alias-interactive-bg-active)}\n.timeline-dock .timeline-dock-toggle:active:not(:disabled){background:transparent}\n.timeline-dock-bar>.timeline-dock-remove:active~.timeline-dock-highlight{opacity:0}\n.timeline-dock-title{flex:0 1 auto;min-width:0;max-width:min(30%,18ch);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}\n.timeline-dock .timeline-progress{flex:1;min-width:24px;height:8px}\n.timeline-dock-percent{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-dock-action{flex:none;width:28px;height:28px;padding:0;border-radius:999px;corner-shape:round;color:var(--dsw-alias-label-secondary)}\n.timeline-dock-label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n.timeline-dock-close{display:none}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-open{display:none}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-close{display:block}\nbody:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-current-tree=true] .timeline-dock-action svg{transform:rotate(180deg)}\n.timeline-dock button:focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:2px}\n .timeline-scroll-hint{margin:0 0 14px!important;line-height:1.5}\n.timeline-column-headers,.timeline-columns{display:grid;transition:grid-template-columns 210ms cubic-bezier(.2,.8,.2,1)}\n.timeline-column-headers{overflow:hidden;scrollbar-gutter:stable;border:1.25px solid var(--timeline-border);border-bottom:0;border-radius:var(--dsw-radius-md) var(--dsw-radius-md) 0 0;background:var(--dsw-alias-bg-base)}\n.timeline-column-headers button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:38px;padding:6px 2px;border:0;border-inline-start:0.5px solid var(--dsw-alias-border-l1);background:none;color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap}\n.timeline-column-headers button strong{font-weight:500;overflow:hidden;text-overflow:clip}\n.timeline-column-headers button[aria-pressed=true]{color:var(--dsw-alias-label-primary);box-shadow:inset 0 -2px var(--timeline-level);background:color-mix(in srgb,var(--timeline-level) 5%,var(--dsw-alias-bg-base))}\n.timeline-column-headers button[data-history=true] .timeline-level-dot{background:transparent;box-shadow:inset 0 0 0 1px var(--timeline-level)}\n.timeline-ruler-heading{align-self:center;font-size:10px;text-align:center;color:var(--dsw-alias-label-secondary)}\n.timeline-level-dot{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;corner-shape:round;background:var(--timeline-level)}\n.timeline-viewport{position:relative}\n.timeline-table-scroll{overflow-x:auto}\n.timeline-font-metric{position:absolute;width:1em;height:1em;visibility:hidden;pointer-events:none}\n.timeline-scroll{height:clamp(280px,55vh,560px);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none;border:1.25px solid var(--timeline-border);border-radius:0 0 var(--dsw-radius-md) var(--dsw-radius-md)}\n.timeline-canvas{position:relative;min-width:0}\n.timeline-now{position:absolute;inset-inline-start:0;top:0;z-index:3;width:51px;border-top:1px solid var(--dsw-alias-link);padding:3px 2px;background:var(--dsw-alias-bg-base);font-size:9px;line-height:12px;color:var(--dsw-alias-link);pointer-events:none}\n.timeline-tick{position:absolute;inset-inline:0;border-top:0.5px solid var(--dsw-alias-border-l1);pointer-events:none}\n.timeline-tick time{position:absolute;inset-inline-start:3px;top:-7px;width:45px;line-height:12px;font-size:9px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base)}\n.timeline-tick-major{border-top-color:color-mix(in srgb,var(--dsw-alias-label-secondary) 35%,var(--dsw-alias-border-l1))}\n.timeline-tick-major time{font-weight:500;color:var(--dsw-alias-label-primary)}\n.timeline-tick-minor{border-top-color:color-mix(in srgb,var(--dsw-alias-border-l1) 55%,transparent)}\n.timeline-tick-minor time{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}\n.timeline-columns{position:absolute;inset:0;z-index:2;pointer-events:none}\n.timeline-column{position:relative;min-width:0;border-inline-start:0.5px solid var(--dsw-alias-border-l1);container-type:inline-size}\n.timeline-column[data-focused=true]{background:color-mix(in srgb,var(--timeline-level) 2%,transparent)}\n.timeline-block{position:absolute;display:block;inset-inline:3px;min-width:0;overflow:hidden;border:0.5px solid color-mix(in srgb,var(--timeline-level) 35%,var(--dsw-alias-border-l1));border-inline-start:3px solid var(--timeline-level);border-radius:5px;text-align:start;color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--timeline-level) 8%,var(--dsw-alias-bg-base));padding:0;pointer-events:auto}\n.timeline-block[data-needs-focus=true]{cursor:zoom-in}\n.timeline-block[data-density=bar]{border-block:0;border-radius:1px}\n.timeline-block:focus-visible{z-index:4}\n.timeline-block:not([data-density=bar]):focus-visible{outline-offset:-2px!important}\n.timeline-block-content{position:absolute;inset-inline:0;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px 8px;line-height:1.5;overflow:hidden;max-height:100%}\n.timeline-block-open,.timeline-block-mark{display:none}\n.timeline-block[data-density=compact] .timeline-block-content{padding:2px 6px}\n.timeline-block[data-density=compact] .timeline-block-copy{display:block;white-space:nowrap;text-overflow:ellipsis}\n.timeline-block[data-density=bar] .timeline-block-content{height:100%;padding:0;justify-content:center}\n.timeline-block[data-density=bar] .timeline-block-mark{display:block;text-align:center;line-height:0;font-size:14px}\n@container(max-width:96px){.timeline-block .timeline-block-time{display:none}.timeline-block[data-density=full] .timeline-block-content{padding:4px 5px}}\n@container(max-width:56px){.timeline-block:not([data-density=bar]) .timeline-block-copy,.timeline-block .timeline-block-time{display:none}.timeline-block:not([data-density=bar]) .timeline-block-content{padding:2px}.timeline-block:not([data-density=bar]) .timeline-block-open{display:block;text-align:center;white-space:nowrap;font-size:0;line-height:1.5}.timeline-block-open:after{content:'↗';font-size:14px}}\n.timeline-block-time{display:block;flex:none;font-size:.8em;line-height:1.4;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-block-copy{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}\n.timeline-block[data-source=no-activity]{border-inline-start-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1)}\n.dsh-timeline .timeline-return-now{position:absolute;z-index:6;inset-inline-end:18px;bottom:12px;display:flex;align-items:center;gap:6px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);border-radius:24px;box-shadow:0 3px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);padding:7px 12px;font-size:11px}\n.timeline-detail-header{display:flex;align-items:center;gap:8px;margin:0 0 12px}\n.timeline-detail-header>h2{flex:1;min-width:0;font-size:1.05em}\n.timeline-detail-header>.timeline-icon-button{margin-inline-start:-6px}\n.timeline-detail-page>.timeline-details{margin:0;padding:0;border:0}\n.dsh-timeline[data-detail]{display:flex;flex-direction:column;overflow:hidden}\n.dsh-timeline[data-detail]>.timeline-panel-header,.dsh-timeline[data-detail]>.timeline-tabs{flex:none}\n.dsh-timeline[data-detail]>[role=tabpanel]{display:flex;flex-direction:column;flex:1;min-height:0}\n.timeline-detail-page,.timeline-detail-layout{display:flex;flex-direction:column;flex:1;min-height:0}\n.timeline-detail-layout>.timeline-detail-header{flex:none}\n.timeline-detail-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 2px 12px;scroll-padding-block:12px}\n.timeline-detail-actions{flex:none;padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.timeline-annotations{margin-top:20px;padding-top:16px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n:is(.timeline-discussion-history,.timeline-task-history){margin-top:20px;border-top:1px solid var(--timeline-border);padding-top:10px}\n.timeline-discussion-history{margin-top:28px;border-top-width:2px}\n:is(.timeline-discussion-history,.timeline-task-history,.timeline-report-children)>summary{width:fit-content;min-height:30px;padding:4px 6px;cursor:pointer;color:var(--dsw-alias-label-secondary);border-radius:var(--dsw-radius-md);transition:background-color 140ms ease,color 140ms ease}\n.timeline-task-history>.timeline-annotation-list{margin-top:12px!important}\n.timeline-discussion-history .timeline-annotations{margin-top:12px;padding-top:0;border:0}\n.timeline-discussion-history .timeline-annotations>h3{display:none}\n.timeline-annotation-target{font-size:.85em;font-weight:500;line-height:1.5;margin:0 0 8px!important}\n.timeline-annotations>h3{margin-bottom:12px;font-weight:500}\n.timeline-annotation-list{list-style:none!important;padding:0!important;margin:0!important;display:grid;gap:12px}\n.timeline-annotation{padding:12px;border:1px solid var(--timeline-border);border-radius:var(--dsw-radius-md)}\n.timeline-annotation-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:.85em}\n.timeline-annotation-heading strong{font-weight:500}\n.timeline-annotation-heading time{flex:1;color:var(--dsw-alias-label-secondary);font-size:.9em}\n.timeline-annotation-heading [data-tone]{font-size:11px;white-space:nowrap}\n.timeline-annotation-reply{margin-top:12px;padding:10px 12px;border-inline-start:2px solid var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 4%,transparent);border-radius:var(--dsw-radius-md)}\n.timeline-annotation-editor{display:grid;gap:8px;margin-bottom:10px;padding:12px;animation:timeline-enter 160ms ease-out}\n.timeline-annotation-editor>label{font-size:.85em;color:var(--dsw-alias-label-secondary)}\n.timeline-annotation-editor textarea{width:100%;min-height:64px;max-height:min(24vh,180px);resize:vertical;border:0;border-radius:var(--dsw-radius-md);background:transparent;padding:6px 0;line-height:1.5}\n.dsh-timeline .timeline-annotation-editor textarea:focus-visible{outline:none}\n.timeline-annotation-editor:focus-within{outline:2px solid var(--dsw-alias-link);outline-offset:1px}\n.timeline-annotation-editor>div{display:flex;justify-content:flex-end;gap:8px}\n.timeline-annotation-count{margin-inline-end:auto;align-self:center;font-size:.8em;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.timeline-report-note{font-size:.9em!important}\n.timeline-report-children{min-width:0;margin-top:16px;padding-top:10px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-report-list{display:grid;gap:8px;margin-top:8px}\n.timeline-report-link{display:flex;align-items:center;gap:8px;width:100%;min-width:0;text-align:start;background:color-mix(in srgb,var(--timeline-level) 6%,var(--dsw-alias-bg-base));border:0.5px solid color-mix(in srgb,var(--timeline-level) 30%,var(--dsw-alias-border-l1));border-inline-start:3px solid var(--timeline-level);border-radius:var(--dsw-radius-md);padding:8px 10px;min-height:38px}\n.timeline-report-link time{flex:none;font-size:.8em;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}\n.timeline-report-link>svg{flex:none;color:var(--dsw-alias-label-secondary)}\n.timeline-report-link-copy{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.timeline-details{margin-top:12px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-details .timeline-heading{margin:4px 0 8px}\n.timeline-empty{padding:24px 16px;text-align:center;border:1.5px dashed var(--timeline-border);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}\n.timeline-summary{padding:16px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md)}\n.timeline-summary:has(.timeline-detail-header){border-top:3px solid var(--timeline-level)}\n.timeline-summary [data-section=uncertainties] h4{border-inline-start:3px solid var(--dsw-alias-state-warn-primary);padding-inline-start:8px}\n.timeline-summary [data-section=userActions] h4{border-inline-start:3px solid var(--dsw-alias-state-business-primary);padding-inline-start:8px}\n.timeline-details ul{padding-inline-start:20px;margin:4px 0}\n.timeline-details li{margin:6px 0}\n.timeline-report-meta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--dsw-alias-label-secondary);font-size:.8em}\n.timeline-markdown{min-width:0;margin-block:8px}\n.timeline-settings{container-type:inline-size;height:auto;overflow:visible;padding:0 0 24px}\n.timeline-page-header{margin-block:0 16px}\n.timeline-page-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}\n.timeline-settings h2{font-size:16px;font-weight:500;margin:0}\n.timeline-settings h3{font-size:14px;font-weight:500;margin:0 0 12px}\n.timeline-settings-section{padding-block:20px;border-top:0.5px solid var(--dsw-alias-border-l1)}\n.timeline-settings-section>h2{margin-block-end:16px}\n.timeline-save-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-inline-start:auto}\n.timeline-save-actions>span{max-width:260px}\n.dsh-timeline .timeline-primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);padding:8px 14px;border-radius:var(--dsw-radius-md);white-space:nowrap}\n.timeline-config-controls{display:flex;align-items:start;gap:24px 40px;flex-wrap:wrap}\n.timeline-setting,.timeline-switch-control{display:grid;gap:6px;font-size:.9em;min-width:0}\n.timeline-setting-label{display:flex;align-items:center;gap:6px}\n.timeline-option-help{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:none;color:var(--dsw-alias-label-secondary)}\n.timeline-option-help:focus-visible{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.timeline-switch-row{display:flex;align-items:center;min-height:max(34px,calc(1.5em + 14px))}\n.timeline-switch-control+.timeline-config-layout{margin-block-start:20px}\n.timeline-reminder-input{display:flex;align-items:center;gap:8px;white-space:nowrap}\n.timeline-task-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));gap:8px;width:100%;margin:16px 0}\n.timeline-task-metrics div{display:grid;align-content:start;gap:6px;padding:12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}\n.timeline-task-metrics dt{display:flex;align-items:center;gap:2px;color:var(--dsw-alias-label-secondary);font-size:.8em}\n.timeline-task-metrics dt>.timeline-estimate-help{margin-block:-4px}\n.timeline-task-metrics dd{margin:0;font-size:1.1em;font-weight:500;line-height:1.35;font-variant-numeric:tabular-nums}\n.dsh-timeline input[type=number]{width:88px;border:0.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);border-radius:var(--dsw-radius-md);padding:7px 8px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}\n.timeline-settings :is(input[type=number],select){height:max(34px,calc(1.5em + 14px));line-height:1.5;padding-block:6px}\n.timeline-config-layout{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:28px}\n.timeline-levels>p{margin-bottom:20px}\n.timeline-level-list{display:grid;gap:4px;container-type:inline-size}\n.timeline-level-row{display:grid;grid-template-columns:minmax(72px,1fr) auto 30px;align-items:center;gap:8px;position:relative;min-height:72px;border:1.25px solid var(--timeline-border);border-radius:var(--dsw-radius-md);padding:12px}\n.timeline-level-row:has(.timeline-level-choice[aria-pressed=true]){background:var(--dsw-alias-bg-layer-1);border-color:var(--timeline-level)}\n.timeline-level-choice{display:flex;align-items:center;gap:8px;width:100%;min-width:0;border:1px solid transparent;background:none;text-align:start;border-radius:var(--dsw-radius-md);padding:0}\n.timeline-global-choice{display:block;width:100%;min-height:72px;padding:12px 16px;margin:0 0 14px;border:1.25px solid var(--timeline-border);border-radius:var(--dsw-radius-md);background:none;text-align:start}\n.timeline-global-choice[aria-pressed=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-link)}\n.timeline-global-choice strong,.timeline-global-choice small{display:block}\n.timeline-global-choice small{font-size:.78em;color:var(--dsw-alias-label-secondary);margin-top:3px}\n.timeline-period-input{display:flex;align-items:center;gap:4px;white-space:nowrap}\n.timeline-period-input input[type=number]{width:4.3em;min-width:0;padding:6px 4px}\n.timeline-period-input select{width:5.1em;padding:6px 4px;white-space:nowrap;flex:none}\n.dsh-timeline .timeline-delete{color:var(--dsw-alias-state-error-primary)}\n.timeline-add-level{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border:1.5px dashed var(--timeline-border);border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary)}\n.timeline-level-marker{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border:0.5px solid color-mix(in srgb,var(--timeline-level) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--timeline-level) 10%,transparent);border-radius:50%;corner-shape:round;font-size:.8em;color:var(--dsw-alias-label-primary)}\n.timeline-level-choice strong,.timeline-level-choice small{display:block}\n.timeline-level-choice small{font-size:.78em;color:var(--dsw-alias-label-secondary);margin-top:2px}\n.timeline-prompt-editor{min-width:0}\n.timeline-prompt-editor .timeline-heading{margin-top:0;align-items:start}\n.timeline-prompt-editor textarea,.timeline-task-prompt textarea{display:block;width:100%;resize:vertical;line-height:1.65;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:16px}\n.timeline-prompt-editor textarea{min-height:340px;margin-top:16px}\n.timeline-task-prompt{display:grid;gap:8px}\n.timeline-task-prompt .timeline-heading{margin:0;align-items:center}\n.timeline-task-prompt h2,.timeline-task-prompt>p{margin:0}\n.timeline-prompt-editor textarea::placeholder{color:var(--dsw-alias-label-secondary);opacity:.7}\n.timeline-prompt-foot{margin-top:10px;text-align:end;font-variant-numeric:tabular-nums}\n@container(max-width:720px){.timeline-config-layout{grid-template-columns:1fr;gap:24px}.timeline-level-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr))}.timeline-prompt-editor textarea{min-height:260px}}\n@container(max-width:22em){.timeline-level-choice{grid-column:1/3}.timeline-period-input{grid-column:1/-1;grid-row:2}.timeline-level-row>.timeline-delete{grid-column:3;grid-row:1}}\n@media (hover: hover) {\n  .timeline-card-open:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-primary)!important}\n  .timeline-card-task:hover,.timeline-card-more:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .timeline-dock-bar:hover>.timeline-dock-highlight{opacity:1}\n  .timeline-dock .timeline-dock-toggle:hover:not(:disabled){background:transparent}\n  .timeline-dock-bar>.timeline-dock-remove:hover~.timeline-dock-highlight{opacity:0}\n  .timeline-progress[data-segmented]>[data-part]:hover{position:relative;z-index:1;filter:brightness(1.1);box-shadow:inset 0 0 0 1px var(--dsw-alias-label-primary)}\n  .dsh-timeline .timeline-task-action:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .dsh-timeline .timeline-playback:hover{background:color-mix(in srgb,currentColor 15%,transparent)}\n  .timeline-tree-picker select:hover{background:var(--dsw-alias-interactive-bg-hover)}\n  .dsh-timeline .timeline-icon-button:hover{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n  .timeline-task:hover{background:var(--dsw-alias-bg-layer-1)}\n  .timeline-block:hover{background:color-mix(in srgb,var(--timeline-level) 13%,var(--dsw-alias-bg-base))}\n  :is(.timeline-discussion-history,.timeline-task-history,.timeline-report-children)>summary:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n  .timeline-report-link:hover{background:color-mix(in srgb,var(--timeline-level) 12%,var(--dsw-alias-bg-base))}\n  .timeline-option-help:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n  .dsh-timeline .timeline-delete:hover{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,currentColor 8%,transparent)}\n  .timeline-add-level:hover{border-color:var(--dsw-alias-link);color:var(--dsw-alias-link);background:var(--dsw-alias-bg-layer-1)}\n}\n@media(prefers-reduced-motion:reduce){:is(.dsh-timeline,.timeline-dock,.timeline-tool-update),:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *,:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *::before,:is(.dsh-timeline,.timeline-dock,.timeline-tool-update) *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}\n" } } }),
 })
