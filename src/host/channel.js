@@ -34,6 +34,7 @@ export function install(rt) {
 
   // The DSH interface language of the last browser that asked for the team.
   let uiLocale
+  rt.setUiLocale = locale => { if (typeof locale === 'string' && /^[a-z]{2,3}(-[\w-]+)?$/i.test(locale)) uiLocale = locale }
   rt.uiLanguage = () => (uiLocale === undefined ? undefined : LANGUAGES[uiLocale.split('-')[0].toLowerCase()] ?? uiLocale)
 
   const ok = value => ({ ok: true, value })
@@ -125,6 +126,17 @@ export function install(rt) {
     if (liveCache?.json === json) return liveCache
     return liveCache = { key: `${liveRun}:${++liveSeq}`, value, json }
   }
+  async function prepareState() {
+    if (rt.readOnly() === undefined) await rt.bootstrap()
+    await rt.catalog()
+    await rt.loadSecrets()
+  }
+  rt.readNativeTeam = async () => {
+    await rt.refresh()
+    await prepareState()
+    const answer = liveAnswer()
+    return { ...view({ taskSummary: true }), liveKey: answer.key, ...answer.value }
+  }
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   const READS = new Set(['state', 'models', 'efforts', 'providers', 'provider-models', 'earlier', 'chat', 'run-stats', 'room-progress', 'room-chat', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library'])
@@ -215,10 +227,8 @@ export function install(rt) {
       }
       switch (endpoint) {
         case 'state': {
-          if (typeof body.locale === 'string' && /^[a-z]{2,3}(-[\w-]+)?$/i.test(body.locale)) uiLocale = body.locale
-          if (readOnly === undefined) await rt.bootstrap()
-          await rt.catalog()
-          await rt.loadSecrets()
+          rt.setUiLocale(body.locale)
+          await prepareState()
           const answer = liveAnswer()
           const taskSummary = body.taskSummary === true
           const sameRun = !taskSummary || body.live === undefined || (typeof body.live === 'string' && body.live.startsWith(`${liveRun}:`))

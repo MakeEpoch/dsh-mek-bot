@@ -3,12 +3,13 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
+import { openFeed as openTransport } from '../src/client/bot-view/feed-transport.js'
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL('../src/client/mek/feed.js', import.meta.url))],
   bundle: true, write: false, format: 'cjs', platform: 'node',
   plugins: [{ name: 'transport-fixture', setup(builder) {
-    builder.onLoad({ filter: /bot-view[\\/]feed-transport\.js$/ }, () => ({ contents: 'export const openFeed = listener => globalThis.feedTransport.open(listener)' }))
+    builder.onLoad({ filter: /bot-view[\\/]feed-transport\.js$/ }, () => ({ contents: 'export const openFeed = (listener, options) => globalThis.feedTransport.open(listener, options)' }))
   } }],
 })
 
@@ -18,7 +19,7 @@ function page(hidden = false, channel = undefined) {
   const module = { exports: {} }
   runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, document, queueMicrotask, URL, BroadcastChannel: channel, setTimeout, clearTimeout, setInterval, clearInterval,
     console: { warn: (...args) => warnings.push(args) },
-    feedTransport: { open(listener) { const entry = { listener, stopped: false }; connections.push(entry); return () => { entry.stopped = true } } },
+    feedTransport: { open(listener, { state }) { const entry = { listener, state, stopped: false }; connections.push(entry); return () => { entry.stopped = true } } },
   })
   const visibility = hidden => { document.hidden = hidden; for (const listener of [...handlers]) listener() }
   return { ...module.exports, connections, handlers, warnings, visibility }
@@ -98,6 +99,34 @@ function channelBus() {
   }
 }
 
+test('a silent stream reconnects after its keepalives stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const events = []
+  let stream, signal
+  t.mock.method(globalThis, 'fetch', async (_path, options) => {
+    signal = options.signal
+    return new Response(new ReadableStream({ start(controller) {
+      stream = controller
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+    } }))
+  })
+  t.after(openTransport(event => events.push(event)))
+  t.mock.timers.tick(20_000)
+  stream.enqueue(new TextEncoder().encode(': keepalive\n\n'))
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(64_999)
+  assert.equal(signal.aborted, false)
+  t.mock.timers.tick(1)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(events, ['lost'])
+  const expired = signal
+  t.mock.timers.tick(500)
+  await Promise.resolve()
+  assert.notEqual(signal, expired)
+  assert.equal(signal.aborted, false)
+})
+
 test('four visible documents and eight consumers share one origin stream', async t => {
   const Channel = channelBus(), pages = [], received = []
   for (let i = 0; i < 4; i++) {
@@ -128,6 +157,30 @@ test('a new document receives the notice snapshot from the current stream owner'
   await settle()
   assert.equal(peer.connections.length, 0)
   assert.deepEqual(replayed, [notices])
+})
+
+test('a follower can opt the shared connection into team state without starting its own stream', async t => {
+  const Channel = channelBus()
+  const owner = page(false, Channel)
+  const ownerEvents = []
+  t.after(owner.openFeed(event => ownerEvents.push(event)))
+  await settle()
+  assert.equal(owner.connections[0].state, false)
+  const peer = page(false, Channel), values = []
+  const stopPeer = peer.openFeed((event, data) => { if (event === 'team-state') values.push(data) }, { state: true })
+  t.after(stopPeer)
+  await settle()
+  assert.equal(peer.connections.length, 0)
+  assert.equal(owner.connections.at(-1).state, true)
+  assert.equal(owner.connections[0].stopped, true)
+  const active = owner.connections.at(-1)
+  active.listener('team-state', { revision: 1, prefs: { motion: 'quiet' } })
+  active.listener('team-patch', { revision: 2, prefs: { motion: 'lively' } })
+  await Promise.resolve()
+  t.after(peer.openFeed((event, data) => { if (event === 'team-state') values.push(data) }, { state: true }))
+  await settle()
+  assert.deepEqual(values.map(value => value.revision), [1, 2])
+  assert.equal(ownerEvents.includes('team-state'), false)
 })
 
 test('another visible document takes over when the stream owner leaves', async t => {

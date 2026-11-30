@@ -6,6 +6,7 @@
 //   message   a new entry of a Bot's own chat, as the `chat` endpoint returns it
 //   stream    the reply a Bot is writing: a start, its text as it comes, an end
 import { ROUTE } from './constants.js'
+import { createStateFeed } from './state-feed.js'
 
 export const FEED_ROUTE = `${ROUTE}/feed`
 // A comment line now and then keeps an idle connection open.
@@ -26,12 +27,15 @@ export function install(rt) {
       leave(controller)
       return
     }
-    try { controller.enqueue(chunk) } catch { clients.delete(controller) }
+    try { controller.enqueue(chunk) } catch { leave(controller) }
   }
+  const frame = (event, data) => encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   const publish = (event, data) => {
-    const chunk = encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    const chunk = frame(event, data)
     for (const controller of clients) send(controller, chunk)
   }
+  const team = createStateFeed(() => rt.readNativeTeam(), (controller, event, value) => send(controller, frame(event, value)),
+    error => rt.warn('mek-bot: preparing feed state failed: %s', error))
   let lastNotices
   const publishNotices = () => {
     if (!rt.mekNoticeView || clients.size === 0) return
@@ -45,6 +49,7 @@ export function install(rt) {
   rt.stateSaved = () => {
     if (clients.size > 0) publish('revision', { revision: state.revision })
     publishNotices()
+    team.invalidate()
   }
 
   let liveTimer
@@ -54,6 +59,7 @@ export function install(rt) {
       liveTimer = undefined
       publish('live', {})
       publishNotices()
+      team.invalidate()
     }, LIVE_DELAY_MS)
   }
   rt.notifyWorkChanged = live
@@ -91,6 +97,7 @@ export function install(rt) {
 
   const leave = (controller) => {
     clients.delete(controller)
+    team.remove(controller)
     if (clients.size === 0) writing.clear()
     try { controller.close() } catch { /* already closed or errored */ }
   }
@@ -101,6 +108,9 @@ export function install(rt) {
     requestBody: 'buffered',
     fetch: async (request) => {
       if (rt.mekNoticeView) await rt.load()
+      const query = new URL(request.url).searchParams
+      const wantsTeam = rt.mekNoticeView && query.get('state') === '1'
+      if (wantsTeam) rt.setUiLocale(query.get('locale'))
       let controller
       const body = new ReadableStream({
         start(own) {
@@ -108,7 +118,8 @@ export function install(rt) {
           const notices = rt.mekNoticeView?.()
           if (notices && clients.size === 0) lastNotices = JSON.stringify(notices)
           clients.add(own)
-          send(own, encoder.encode(`event: hello\ndata: ${JSON.stringify({ revision: state.revision, notices })}\n\n`))
+          send(own, frame('hello', { revision: state.revision, notices }))
+          if (wantsTeam) team.add(own)
         },
         cancel() { leave(controller) },
       })

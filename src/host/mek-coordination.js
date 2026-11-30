@@ -1438,6 +1438,7 @@ export function install(rt) {
 // recovery tick; notices are deduplicated by the set of blockers, so a changed reason
 // is reported again and an unchanged one is not. Waiting browser control never counts
 // as progress here: the state alone decides, not how recently the task row was saved.
+  let recoveryDirty = false
   async function stallScan() {
     if (stopped || rt.readOnly() !== undefined) return
     const now = Date.now()
@@ -1461,6 +1462,7 @@ export function install(rt) {
       const prior = root.stallNotice
       if (prior && prior.key === key && prior.level >= level) continue
       root.stallNotice = { key, level, at: now }
+      recoveryDirty = true
       if (!rt.botOf(root.owner)) continue
       // Resource leases are identified here and never released: a stale lease is a
       // fact to report, not a permission this adapter may act on.
@@ -1504,7 +1506,7 @@ export function install(rt) {
           const unconfirmed = work.sessionId !== undefined && !rt.live.has(work.sessionId)
           if (work.browserHold && work.browserHold.sessionUnconfirmed !== unconfirmed) {
             work.browserHold.sessionUnconfirmed = unconfirmed
-            if (unconfirmed) void save().catch(() => {})
+            recoveryDirty = true
           }
           continue
         }
@@ -1542,11 +1544,15 @@ export function install(rt) {
       for (const decision of Object.values(data().decisions)) {
         const work = workOf(decision.workId)
         if (!work || final(rootOf(decision.rootId))) continue
-        if (decision.status === 'open' && !own(data().outbox, decision.id)) prepare(decision.rootId, decisionArgs(decision, work))
+        if (decision.status === 'open' && !own(data().outbox, decision.id)) {
+          prepare(decision.rootId, decisionArgs(decision, work))
+          recoveryDirty = true
+        }
         if (decision.status === 'answered' && !decision.resumeId && work.status === 'queued') {
           const old = Object.values(data().outbox).find(item => item.rootId === decision.rootId && item.args?.work === work.id && item.args?.role === 'resume')
           if (old) decision.resumeId = old.id
           else { work.status = 'unknown'; work.result = 'A prior version saved this decision without a resume receipt. Check the worker history before retrying.' }
+          recoveryDirty = true
         }
       }
       for (const work of Object.values(data().works)) {
@@ -1563,9 +1569,13 @@ export function install(rt) {
         const notice = prepare(root.id, { toId: work.from, ...(work.to ? { fromId: work.to } : { roomId: work.room }), ...(returnSession ? { sessionId: returnSession } : {}), role: 'reply', replyTo: work.id,
           ...(parent && own(state.works, parent) ? { work: parent } : {}), text: `A previously returned task still needs owner review.${reviewAdvice(work)}` })
         work.reviewNoticeId = notice.id
+        recoveryDirty = true
       }
       await stallScan()
-      await save()
+      if (recoveryDirty) {
+        await save()
+        recoveryDirty = false
+      }
       for (const work of Object.values(data().works)) {
         if (work.dispatching && !final(rootOf(work.id))) await dispatchGroup(work)
         else if (!work.to && work.groupRoot === work.id) await completeGroup(work)

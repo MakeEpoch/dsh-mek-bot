@@ -6790,15 +6790,15 @@ function ModelMenu({ bot, roster, actions, run: run2, wide = false, onPick, onPi
     ), scopedDocument.body) : null
   );
 }
-function ModelChoiceDock({ sessionId, useRoster, actions }) {
+function ModelChoiceDock({ sessionId, useRoster, actions, refreshOnMount = true }) {
   const roster = useRoster((value) => value);
   const bot = roster.byId[sessionId];
   const [busy, setBusy] = (0, import_react17.useState)("");
   const [error, setError] = (0, import_react17.useState)("");
   const shown = Boolean(bot) && currentPart(bot) === sessionId && roster.ready;
   (0, import_react17.useEffect)(() => {
-    if (shown) void actions.refreshModels?.();
-  }, [shown, sessionId]);
+    if (shown && refreshOnMount) void actions.refreshModels?.();
+  }, [shown, sessionId, refreshOnMount]);
   if (!bot || currentPart(bot) !== sessionId || !roster.ready) return null;
   const models = roster.models ?? [];
   const usable = models.filter((model) => !model.needsKey);
@@ -9421,6 +9421,7 @@ function teamActions({ call: call2, after, partFor, roster, ui: ui2, live, cards
 
 // src/client/bot-view/feed-transport.js
 var RETRY_MS = [500, 1e3, 2e3, 5e3];
+var IDLE_TIMEOUT_MS = 65e3;
 function parseEvent(block) {
   let event = "message";
   const data = [];
@@ -9435,14 +9436,17 @@ function parseEvent(block) {
     return void 0;
   }
 }
-function openFeed(onEvent) {
+function openFeed(onEvent, { state = false } = {}) {
   let stopped = false;
   let controller;
+  const path = state ? `api/bot/feed?${new URLSearchParams({ state: "1", locale: globalThis.navigator?.language ?? "en" })}` : "api/bot/feed";
   const run2 = async () => {
     for (let failures = 0; !stopped; ) {
       controller = new AbortController();
+      const timeout = () => setTimeout(() => controller.abort(), IDLE_TIMEOUT_MS);
+      let idle = timeout();
       try {
-        const response = await fetch("api/bot/feed", { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(path, { signal: controller.signal, cache: "no-store" });
         if (!response.ok || response.body === null) throw new Error(`HTTP ${response.status}`);
         failures = 0;
         const reader = response.body.getReader();
@@ -9451,14 +9455,18 @@ function openFeed(onEvent) {
         for (; ; ) {
           const { value, done } = await reader.read();
           if (done) break;
+          clearTimeout(idle);
+          idle = timeout();
           buffer += decoder.decode(value, { stream: true });
           for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
             const parsed = parseEvent(buffer.slice(0, end));
             buffer = buffer.slice(end + 2);
-            if (parsed !== void 0) onEvent(parsed.event, parsed.data);
+            if (!stopped && parsed !== void 0) onEvent(parsed.event, parsed.data);
           }
         }
       } catch {
+      } finally {
+        clearTimeout(idle);
       }
       if (stopped) return;
       onEvent("lost", {});
@@ -9474,38 +9482,65 @@ function openFeed(onEvent) {
 }
 
 // src/client/mek/feed.js
-var listeners2 = /* @__PURE__ */ new Set();
-var disconnect = null;
-var latestNotices;
+var listeners2 = /* @__PURE__ */ new Map();
+var connection = null;
+var latestNotices, latestTeam;
+var wantsState = () => [...listeners2.values()].includes(true);
+var teamEvent = (event) => event === "team-state" || event === "team-patch";
+function transport(emit) {
+  let stop, state;
+  return {
+    update(next) {
+      if (stop && state === next) return;
+      if (stop) {
+        stop();
+        emit("lost", {});
+      }
+      state = next;
+      stop = openFeed(emit, { state });
+    },
+    close() {
+      stop?.();
+      stop = void 0;
+    }
+  };
+}
 function connectVisible(emit) {
   let channel;
   try {
     const path = new URL("api/bot/feed", globalThis.document.baseURI).href;
-    channel = new BroadcastChannel(`dsh-mek-bot:feed:${path}`);
+    channel = new BroadcastChannel(`dsh-mek-bot:feed:v2:${path}`);
   } catch {
-    return openFeed(emit);
+    const local = transport(emit);
+    return { update: () => local.update(wantsState()), close: local.close };
   }
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  const peers = /* @__PURE__ */ new Map([[id, Date.now()]]);
-  let leader = null, stop = null, pending = null, closed = false;
+  const peers = /* @__PURE__ */ new Map();
+  let leader = null, pending = null, closed = false;
   const post = (value) => channel.postMessage({ ...value, from: id });
+  const present = (type) => {
+    const state = wantsState();
+    peers.set(id, { at: Date.now(), state });
+    post({ type, state });
+  };
+  const relay = transport((event, data) => {
+    if (closed || leader !== id) return;
+    emit(event, data);
+    post({ type: "event", event, data });
+  });
   const elect = () => {
     pending = null;
-    for (const [peer, at] of peers) if (peer !== id && Date.now() - at > 1e4) peers.delete(peer);
+    for (const [peer, { at }] of peers) if (peer !== id && Date.now() - at > 1e4) peers.delete(peer);
     const next = [...peers.keys()].sort()[0];
-    if (next === leader) return;
-    stop?.();
-    stop = null;
-    leader = next;
-    if (leader === id) stop = openFeed((event, data) => {
-      if (closed || leader !== id) return;
-      emit(event, data);
-      post({ type: "event", event, data });
-    });
-    else {
-      emit("hello", {});
-      post({ type: "sync-notices", to: leader });
+    if (next !== leader) {
+      relay.close();
+      leader = next;
+      if (leader !== id) {
+        emit("hello", {});
+        post({ type: "sync", to: leader });
+      }
     }
+    if (leader === id) relay.update([...peers.values()].some((peer) => peer.state));
   };
   const schedule = () => {
     clearTimeout(pending);
@@ -9514,29 +9549,38 @@ function connectVisible(emit) {
   channel.onmessage = ({ data }) => {
     if (closed || !data || typeof data.from !== "string" || data.from === id) return;
     if (data.type === "join" || data.type === "presence") {
-      peers.set(data.from, Date.now());
-      if (data.type === "join") post({ type: "presence" });
+      peers.set(data.from, { at: Date.now(), state: data.state === true });
+      if (data.type === "join") present("presence");
       schedule();
     } else if (data.type === "leave") {
       peers.delete(data.from);
       schedule();
-    } else if (data.type === "sync-notices" && data.to === id && leader === id && latestNotices !== void 0) {
-      post({ type: "event", event: "notices", data: latestNotices, to: data.from });
+    } else if (data.type === "sync" && data.to === id && leader === id) {
+      if (latestNotices !== void 0) post({ type: "event", event: "notices", data: latestNotices, to: data.from });
+      if (latestTeam !== void 0) post({ type: "event", event: "team-state", data: latestTeam, to: data.from });
     } else if (data.type === "event" && data.from === leader && (!data.to || data.to === id) && typeof data.event === "string") emit(data.event, data.data);
   };
-  post({ type: "join" });
+  present("join");
   schedule();
   const heartbeat = setInterval(() => {
-    post({ type: "presence" });
+    present("presence");
     elect();
   }, 3e3);
-  return () => {
-    closed = true;
-    clearTimeout(pending);
-    clearInterval(heartbeat);
-    stop?.();
-    post({ type: "leave" });
-    channel.close();
+  return {
+    update() {
+      if (peers.get(id).state === wantsState()) return;
+      present("presence");
+      if (leader && leader !== id && wantsState()) post({ type: "sync", to: leader });
+      schedule();
+    },
+    close() {
+      closed = true;
+      clearTimeout(pending);
+      clearInterval(heartbeat);
+      relay.close();
+      post({ type: "leave" });
+      channel.close();
+    }
   };
 }
 function notify(listener, event, data) {
@@ -9547,29 +9591,40 @@ function notify(listener, event, data) {
   }
 }
 function publish(event, data) {
-  if (event === "hello") latestNotices = data.notices;
-  else if (event === "notices") latestNotices = data;
-  else if (event === "lost") latestNotices = void 0;
-  for (const listener of [...listeners2]) notify(listener, event, data);
+  if (event === "hello") {
+    latestNotices = data.notices;
+    latestTeam = void 0;
+  } else if (event === "notices") latestNotices = data;
+  else if (event === "lost") latestNotices = latestTeam = void 0;
+  else if (event === "team-state") latestTeam = data;
+  else if (event === "team-patch" && latestTeam) latestTeam = { ...latestTeam, ...data };
+  for (const [listener, state] of [...listeners2]) if (state || !teamEvent(event)) notify(listener, event, data);
 }
 function followVisibility() {
   if (listeners2.size > 0 && !globalThis.document.hidden) {
-    if (!disconnect) disconnect = connectVisible(publish);
-  } else if (disconnect) {
-    disconnect();
-    disconnect = null;
-    latestNotices = void 0;
+    connection ??= connectVisible(publish);
+    connection.update();
+  } else if (connection) {
+    connection.close();
+    connection = null;
+    latestNotices = latestTeam = void 0;
   }
 }
-function openFeed2(onEvent) {
-  const listener = (event, data) => onEvent(event, data);
-  const alreadyConnected = disconnect !== null;
+function openFeed2(onEvent, { state = false } = {}) {
+  let receivedHello = false;
+  const listener = (event, data) => {
+    if (event === "hello" || event === "team-state") receivedHello = true;
+    onEvent(event, data);
+  };
+  const alreadyConnected = connection !== null;
   const first = listeners2.size === 0;
-  listeners2.add(listener);
+  listeners2.set(listener, state);
   if (first) globalThis.document.addEventListener("visibilitychange", followVisibility);
   followVisibility();
   if (alreadyConnected) queueMicrotask(() => {
-    if (listeners2.has(listener)) notify(listener, "hello", { notices: latestNotices });
+    if (!listeners2.has(listener) || receivedHello) return;
+    notify(listener, "hello", { notices: latestNotices });
+    if (state && latestTeam) notify(listener, "team-state", latestTeam);
   });
   return () => {
     if (!listeners2.delete(listener)) return;
@@ -10560,7 +10615,7 @@ function Chat({ sessionId, team, children }) {
     (0, import_react26.createElement)(
       "div",
       { className: "dsb-composer-root" },
-      (0, import_react26.createElement)(ModelChoiceDock, { sessionId, useRoster: hooks.useRoster, actions }),
+      (0, import_react26.createElement)(ModelChoiceDock, { sessionId, useRoster: hooks.useRoster, actions, refreshOnMount: false }),
       (0, import_react26.createElement)(Composer, {
         sessionId,
         disabled: waiting,
@@ -23325,7 +23380,7 @@ function WechatLinks({ target, eligible, editable = true }) {
     };
   }, [load, eligible]);
   const connections = view?.connections ?? [];
-  const connection = connections.find((row) => row.provider === provider);
+  const connection2 = connections.find((row) => row.provider === provider);
   const candidates = (view?.chats ?? []).filter((row) => row.provider === provider);
   const chatId = choice === "manual" ? manualId.trim() : choice;
   const typeValid = target.kind === "room" ? provider === "pad" && chatId.endsWith("@chatroom") : !chatId.endsWith("@chatroom");
@@ -23353,10 +23408,10 @@ function WechatLinks({ target, eligible, editable = true }) {
     setProvider(event.target.value);
     setChoice("");
     setManualId("");
-  } }, connections.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection?.state }, t(STATES2[connection?.state] ?? "Connection disconnected")), connection?.policy === "disabled" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react70.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react70.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react70.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection?.state !== "ready" || connection?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
+  } }, connections.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection2?.state }, t(STATES2[connection2?.state] ?? "Connection disconnected")), connection2?.policy === "disabled" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react70.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react70.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react70.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection2?.state !== "ready" || connection2?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
     const label3 = view.chats.find((chat) => chat.provider === row.provider && chat.chatId === row.chatId)?.label;
     return /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-row", key: JSON.stringify([row.provider, row.chatId]) }, /* @__PURE__ */ import_react70.default.createElement("span", null, providerName2(row.provider), " · ", target.kind === "room" ? groupLabel(row.chatId, label3) : label3 || row.chatId), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable, "aria-label": t("Unlink {id}", { id: row.chatId }), onClick: () => void update({ ...row, remove: true }) }, t("Unlink")));
-  })), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
+  })), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection2?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
 }
 var WECHAT_LINKS_CSS = `
 .mek-wechat-links{min-width:0;display:flex;flex-direction:column;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--bt-line)}
@@ -23781,7 +23836,7 @@ function watchNativeNotices(team, { notifyClass = globalThis.Notification, stora
 
 // src/client/mek/team-state.js
 var NO_WORK2 = { bots: {}, approvals: [] };
-var REFRESH_WINDOW_MS = 300;
+var FEED_GRACE_MS2 = 1500;
 var CATCH_UP_MS = 6e4;
 var setChanged = (source, value) => {
   if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value);
@@ -23793,28 +23848,28 @@ function createTeamState(locale) {
   const memoryNews = createSource({});
   const error = createSource(null);
   let liveKey, newsKey, readActive;
-  async function load(signal) {
+  function apply2(value, incremental = false) {
     const current = roster.getSnapshot();
-    const value = await call("state", { since: current.revision, models: current.modelsKey ?? "", locale, live: liveKey, taskSummary: true }, signal);
-    if (signal.aborted) return;
-    liveKey = value.liveKey;
+    const { unchanged, liveKey: key, work: nextWork, activity: nextActivity, memoryNews: nextNews, ...fields } = value;
+    liveKey = key;
     error.set(null);
-    if (!value.unchanged) {
-      roster.set(indexRoster(value));
+    if (!incremental && !unchanged) {
+      roster.set(indexRoster(fields));
     } else {
-      const changed = {};
-      if (value.connectors !== void 0 && JSON.stringify(value.connectors) !== JSON.stringify(current.connectors ?? [])) changed.connectors = value.connectors;
-      if (value.capabilityStatuses !== void 0 && JSON.stringify(value.capabilityStatuses) !== JSON.stringify(current.capabilityStatuses ?? {})) changed.capabilityStatuses = value.capabilityStatuses;
-      if (Object.keys(changed).length) roster.set({ ...current, ...changed });
+      const changes = Object.fromEntries(Object.entries(fields).filter(([name, entry]) => name !== "revision" && (incremental || JSON.stringify(entry) !== JSON.stringify(current[name]))));
+      if (Object.keys(changes).length) {
+        const next = { ...current, ...changes, revision: fields.revision ?? current.revision };
+        roster.set("bots" in changes || "rooms" in changes || "agents" in changes ? indexRoster(next) : next);
+      }
     }
-    if (value.activity !== void 0) setChanged(activity, value.activity);
-    if (value.work !== void 0) setChanged(work, value.work);
-    if (value.memoryNews !== void 0) {
-      const key = JSON.stringify(value.memoryNews);
-      if (key !== newsKey) {
+    if (nextActivity !== void 0) setChanged(activity, nextActivity);
+    if (nextWork !== void 0) setChanged(work, nextWork);
+    if (nextNews !== void 0) {
+      const nextKey = JSON.stringify(nextNews);
+      if (nextKey !== newsKey) {
         const opening = newsKey === void 0;
-        newsKey = key;
-        memoryNews.set((state) => Object.fromEntries(Object.entries(value.memoryNews).map(([id, entry]) => [
+        newsKey = nextKey;
+        memoryNews.set((state) => Object.fromEntries(Object.entries(nextNews).map(([id, entry]) => [
           id,
           state[id]?.at === entry.at ? state[id] : { ...entry, seen: opening ? 0 : Date.now() }
         ])));
@@ -23824,7 +23879,18 @@ function createTeamState(locale) {
   function activate() {
     const controller = new AbortController();
     const { signal } = controller;
-    let pending, queued, scheduled;
+    let pending, queued, timer, pushVersion = 0, streaming = false;
+    async function load() {
+      const version = pushVersion;
+      const current = roster.getSnapshot();
+      try {
+        const value = await call("state", { since: current.revision, models: current.modelsKey ?? "", locale, live: liveKey, taskSummary: true }, signal);
+        if (!signal.aborted && version === pushVersion) apply2(value);
+      } catch (failure) {
+        if (!signal.aborted && version === pushVersion) error.set(failure);
+        throw failure;
+      }
+    }
     function refresh() {
       if (signal.aborted) return Promise.resolve();
       if (pending) {
@@ -23835,32 +23901,38 @@ function createTeamState(locale) {
         });
         return queued;
       }
-      pending = load(signal).catch((failure) => {
-        if (!signal.aborted) error.set(failure);
-        throw failure;
-      }).finally(() => {
+      pending = load().finally(() => {
         pending = null;
       });
       return pending;
     }
     readActive = refresh;
-    const read2 = () => void refresh().catch(() => {
-    });
-    const stopFeed = openFeed2((event) => {
-      if (event !== "hello" && event !== "revision" && event !== "live") return;
-      scheduled ??= setTimeout(() => {
-        scheduled = void 0;
-        read2();
-      }, REFRESH_WINDOW_MS);
-    });
-    const timer = setInterval(read2, CATCH_UP_MS);
-    read2();
+    function fallback(delay) {
+      if (!streaming && !signal.aborted && timer === void 0) timer = setTimeout(async () => {
+        timer = void 0;
+        await refresh().catch(() => {
+        });
+        fallback(CATCH_UP_MS);
+      }, delay);
+    }
+    const stopFeed = openFeed2((event, data) => {
+      if (event === "lost" || event === "hello") {
+        streaming = false;
+        fallback(FEED_GRACE_MS2);
+      } else if (event === "team-state" || streaming && event === "team-patch") {
+        streaming = true;
+        pushVersion++;
+        clearTimeout(timer);
+        timer = void 0;
+        apply2(data, event === "team-patch");
+      }
+    }, { state: true });
+    fallback(FEED_GRACE_MS2);
     return () => {
       readActive = void 0;
       controller.abort();
       stopFeed();
-      clearTimeout(scheduled);
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }
   function start(panelInfo, panelId) {

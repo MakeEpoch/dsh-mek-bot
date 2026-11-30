@@ -32,7 +32,7 @@ const setup = () => {
   const controllers = new Set()
   document.querySelector('#fixture-layout').onchange = event => {
     layout = event.target.value; revision++
-    for (const controller of controllers) controller.enqueue(new TextEncoder().encode('event: revision\ndata: {}\n\n'))
+    for (const controller of controllers) controller.enqueue(new TextEncoder().encode('event: team-state\ndata: ' + JSON.stringify(roster()) + '\n\n'))
   }
   const bots = [{ id: 'chief', sessionId: 'chief', name: 'Chief', color: 'blue', createdAt: 1 }]
   const rooms = [{ id: 'fixture-group', name: 'Overflow group', members: ['chief'], admin: 'chief', pinned: true }]
@@ -40,7 +40,11 @@ const setup = () => {
   const samples = ['FIXTURE long English text', 'FIXTURE table', 'FIXTURE code']
   const rows = samples.map((text, index) => ({ kind: 'bot', text, time: 1000 + index }))
   window.fetch = async (url, options = {}) => {
-    if (String(url).endsWith('/feed')) return new Response(new ReadableStream({ start(controller) { controllers.add(controller); options.signal?.addEventListener('abort', () => { controllers.delete(controller); controller.close() }, { once: true }) } }))
+    if (String(url).startsWith('api/bot/feed')) return new Response(new ReadableStream({ start(controller) {
+      controllers.add(controller)
+      if (String(url).includes('state=1')) controller.enqueue(new TextEncoder().encode('event: team-state\ndata: ' + JSON.stringify(roster()) + '\n\n'))
+      options.signal?.addEventListener('abort', () => { controllers.delete(controller); controller.close() }, { once: true })
+    } }))
     const { endpoint, payload = {} } = JSON.parse(options.body ?? '{}')
     let value = null
     if (endpoint === 'state') value = roster()

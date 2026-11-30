@@ -261,7 +261,7 @@ export function Chat({ sessionId, team, children }) {
           // This is transient presentation, never a row in the Session history.
           h('div', { 'data-chat-running': '' })))),
     h('div', { className: 'dsb-composer-root' },
-      h(ModelChoiceDock, { sessionId, useRoster: hooks.useRoster, actions }),
+      h(ModelChoiceDock, { sessionId, useRoster: hooks.useRoster, actions, refreshOnMount: false }),
       h(Composer, {
         sessionId,
         disabled: waiting,

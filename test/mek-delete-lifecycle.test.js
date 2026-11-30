@@ -56,16 +56,19 @@ let groupApproval=false
 let refusePanel=true
 const panelReplies=[]
 const feedControllers=new Set()
-let onStateRead
 let nativeStatuses=new Map()
 const nativeListeners=new Set()
 const sessionStatus={getSnapshot:()=>nativeStatuses,subscribe:listener=>{nativeListeners.add(listener);return()=>nativeListeners.delete(listener)}}
 const roster = () => ({revision,todos:todoFixtures,mainBotId:'main',mainBotIds:['main'],bots:[{id:'main',name:'Chief',model:'mock/model',createdAt:1},...(deleted ? [] : [{id:'delete',name:'Delete Selected',model:'mock/model',createdAt:2}]),{id:'keep',name:'Keeper',pinned:favorites.has('keep'),model:'mock/model',createdAt:3}],rooms:groupEnabled?[{id:'group-fixture',sessionId:groupSessionId,name:'Fixture group',members:['main','keep'],admin:'main'},{id:'other-group',name:'Other group',members:['main','keep'],admin:'main'}]:[],agents:[],tasks:[...(groupEnabled?[{id:'group-task',owner:'main',originSessionId:'group-fixture',status:'review',title:'Only this group task',summary:'A，记得分工哦',work:[],decisions:[],deliveries:[]},{id:'other-task',owner:'main',originSessionId:'other-group',status:'review',summary:'Different group task',work:[],decisions:[],deliveries:[]}]:[]),{id:'root',owner:'main',status:'needs_decision',summary:'A delegated example',work:[{id:'worker',name:'Keeper',status:'waiting_decision'}],decisions:[{id:'question',status:'open',question:'Which project convention?'}],deliveries:[]},{id:'missing-report',owner:'main',status:'needs_report',summary:'Returned work needs evidence',work:[{id:'missing-worker',name:'Keeper',status:'needs_report',result:'Existing result retained'}],decisions:[],deliveries:[]},{id:'awaiting-review',owner:'main',status:'review',summary:'Verified result awaits acceptance',work:[{id:'reported-worker',name:'Keeper',status:'review',report:{summary:'Verified result',evidence:'Regression passed'}}],decisions:[],deliveries:[]},...Array.from({length:extraTasks},(_,i)=>({id:`extra-${i}`,owner:'main',status:'running',summary:`Extra fixture ${i}`,work:[],decisions:[],deliveries:[]}))],exchangeTurns:{},questions:{},views:pendingPanel?{main:pendingPanel}:{},models:[{ref:'mock/model',name:'Mock',provider:'mock'}],modelsKey:'mock',defaultModel:'mock/model',colors:['blue'],prefs:{},memory:false,browser:false,activity:{},secretRequests:{keep:[{id:'secure-fixture',name:'FIXTURE_ONLY',kind:'fill',purpose:'Mock credential request',sessionId:'keep',taskOwner:'main',status:'pending'}]},work:{bots:doing?{main:doing}:{},rooms:groupWork.length?{'group-fixture':groupWork}:{},approvals:[{id:'approval-fixture',taskOwner:'main',botId:'keep',tool:'read_file',answerable:true,detail:{text:'Fixture approval remains visible'}},...(groupApproval?[{id:'group-approval',botId:'keep',roomId:'group-fixture',at:Date.now(),tool:'write_file'}]:[])]}})
 const fetch = async (url,options={}) => {
- if(url.endsWith('/feed')) return new Response(new ReadableStream({ start(controller) { feedControllers.add(controller);options.signal?.addEventListener('abort',()=>{feedControllers.delete(controller);controller.close()},{once:true}) } }))
+ if(url.startsWith('api/bot/feed')) return new Response(new ReadableStream({ start(controller) {
+  feedControllers.add(controller)
+  if(url.includes('state=1')) controller.enqueue(new TextEncoder().encode('event: team-state\ndata: '+JSON.stringify(roster())+'\n\n'))
+  options.signal?.addEventListener('abort',()=>{feedControllers.delete(controller);controller.close()},{once:true})
+ } }))
  const {endpoint,payload} = JSON.parse(options.body)
  let value=null
- if(endpoint==='state') {value=roster();onStateRead?.()}
+ if(endpoint==='state') value=roster()
  else if(endpoint==='set-flags') { if(payload.pinned)favorites.add(payload.id);else favorites.delete(payload.id);revision++ }
  else if(endpoint==='mek-task-list') value={tasks:roster().tasks,nextCursor:null}
  else if(endpoint==='room-chat') value=groupHistory ? groupHistory(payload.cursor) : {sessionId:payload.roomId,part:0,items:[],cursor:null,progress:groupProgress}
@@ -104,14 +107,10 @@ const originalError=console.error;console.error=logger.error
 const pause=()=>new Promise(resolve=>setTimeout(resolve,15))
 async function refresh() {
  await act(async()=>{
-  let timer
-  const stateRead=new Promise((resolve,reject)=>{
-   onStateRead=resolve
-   timer=setTimeout(()=>reject(new Error('Feed update did not refresh state')),2000)
-  })
   revision++
-  for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode('event: live\ndata: {}\n\n'))
-  try {await stateRead;await pause()} finally {onStateRead=undefined;clearTimeout(timer)}
+  const events='event: team-state\ndata: '+JSON.stringify(roster())+'\n\nevent: live\ndata: {}\n\n'
+  for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode(events))
+  await pause()
  })
 }
 async function publish(pending, sessionId='main') {

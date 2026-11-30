@@ -40,7 +40,7 @@ function client(t, permission = 'default') {
     },
   })
   return {
-    ...module.exports, calls, panel, shown, notices, Notification, window, listeners,
+    ...module.exports, calls, panel, shown, roster, notices, Notification, window, listeners,
     emit(event, data) { for (const listener of listeners) listener(event, data) },
     hide(hidden) {
       document.hidden = hidden
@@ -52,33 +52,42 @@ function client(t, permission = 'default') {
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
-test('team state only reads while the Bot panel is visible and groups feed bursts', async t => {
+test('team state applies SSE snapshots and patches without polling while connected', async t => {
   const view = client(t)
   const team = view.createTeamState('en')
   t.after(team.start(view.panel, 'mek-bot'))
   t.mock.timers.tick(60_000)
   assert.equal(view.calls.length, 0)
   view.panel.set({ activePanelId: 'mek-bot' })
-  await flush()
-  assert.equal(view.calls.length, 1)
+  view.emit('hello', {})
+  view.emit('team-state', view.roster)
+  assert.equal(team.roster.getSnapshot().ready, true)
   view.emit('revision', {})
   view.emit('live', {})
-  view.emit('revision', {})
-  t.mock.timers.tick(300)
+  view.emit('team-patch', { revision: 2, bots: [{ id: 'worker', name: 'Writer' }], liveKey: 'v2' })
+  assert.equal(team.roster.getSnapshot().byId.worker.name, 'Writer')
+  t.mock.timers.tick(60_000)
+  assert.equal(view.calls.length, 0)
+  view.emit('lost', {})
+  t.mock.timers.tick(1500)
   await flush()
-  assert.equal(view.calls.length, 2)
-  view.emit('revision', {})
+  assert.equal(view.calls.length, 1)
+  view.emit('team-state', view.roster)
+  t.mock.timers.tick(60_000)
+  assert.equal(view.calls.length, 1)
+  view.emit('lost', {})
   view.panel.set({ activePanelId: 'plugins' })
   t.mock.timers.tick(60_000)
-  assert.equal(view.calls.length, 2)
-  assert.equal(view.calls[1].signal.aborted, true)
+  assert.equal(view.calls.length, 1)
+  assert.equal(view.calls[0].signal.aborted, true)
   view.panel.set({ activePanelId: 'mek-bot' })
-  assert.equal(view.calls.length, 3)
   view.hide(true)
-  assert.equal(view.calls[2].signal.aborted, true)
+  t.mock.timers.tick(60_000)
+  assert.equal(view.calls.length, 1)
   view.hide(false)
+  t.mock.timers.tick(1500)
   await flush()
-  assert.equal(view.calls.length, 4)
+  assert.equal(view.calls.length, 2)
 })
 
 test('native notices use SSE when available and only read the compact fallback when disconnected', async t => {

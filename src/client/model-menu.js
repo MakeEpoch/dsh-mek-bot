@@ -197,13 +197,13 @@ export function ModelMenu({ bot, roster, actions, run, wide = false, onPick, onP
 
 // The card a Bot's chat opens on while the Bot has no model, or has one that is no
 // longer served. The first Main Bot greets the user only after a pick.
-export function ModelChoiceDock({ sessionId, useRoster, actions }) {
+export function ModelChoiceDock({ sessionId, useRoster, actions, refreshOnMount = true }) {
   const roster = useRoster(value => value)
   const bot = roster.byId[sessionId]
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const shown = Boolean(bot) && currentPart(bot) === sessionId && roster.ready
-  useEffect(() => { if (shown) void actions.refreshModels?.() }, [shown, sessionId])
+  useEffect(() => { if (shown && refreshOnMount) void actions.refreshModels?.() }, [shown, sessionId, refreshOnMount])
   if (!bot || currentPart(bot) !== sessionId || !roster.ready) return null
   const models = roster.models ?? []
   // A model whose provider has no API key fails every turn, so it is no choice.

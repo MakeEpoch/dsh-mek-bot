@@ -7,6 +7,16 @@ import { install as installPolicy } from '../src/host/mek-policy.js'
 
 const acceptance = { summary: 'Reviewed result', evidence: 'Verified the returned report.' }
 
+test('idle task and to-do recovery leave the persisted team revision alone', async t => {
+  const h = await todoHost(t)
+  await h.create({ target: 'r', title: 'Waiting for a start' }, 'a')
+  await h.settle()
+  const before = h.rt.state.revision
+  await h.rt.mekRecoverTasks()
+  await h.rt.mekTodoPump()
+  assert.equal(h.rt.state.revision, before)
+})
+
 test('native Timeline takes new personal plans while existing scheduled and group work keep their team route', async t => {
   const h = await todoHost(t)
   const existing = await h.create({ target: 'a', title: 'An existing personal plan' }, 'a')

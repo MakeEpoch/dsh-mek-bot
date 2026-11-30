@@ -42,6 +42,7 @@ export function install(rt) {
   const executionRoot = task => own(state.mekTasks?.roots, rootOf(task).executionId)
   const paused = task => task.paused || rootOf(task).paused
   let stopped = false, pumping = null, again = false
+  let dispatchVersion = 0, savedDispatchVersion = 0
   let serial = Promise.resolve()
   // A whole command includes group Session preparation and persistence. Two
   // concurrent edits cannot both pass an old revision or prepare two attempts.
@@ -116,6 +117,13 @@ export function install(rt) {
     if (!current || !exec || exec.owner === current) return
     rt.mekReassignTodoRoot(exec.id, current, root.roomId, `todo-handover:${root.id}:${current}:${root.revision}`)
     root.coordinator = current; bump(root)
+    dispatchVersion++
+  }
+  function dispatchError(task, error, status = task.status) {
+    if (task.error === error && task.status === status) return
+    task.error = error
+    task.status = status
+    dispatchVersion++
   }
   async function dispatch() {
     for (const task of all().sort((a, b) => a.createdAt - b.createdAt)) {
@@ -124,7 +132,10 @@ export function install(rt) {
       rebind(root)
       if (stopped || ended(root) || ended(task) || paused(task) || !task.startRequested || task.workId || children(task).length || !ready(task)) continue
       const coordinator = owner(task), worker = task.worker ?? coordinator
-      if (!coordinator || !rt.botOf(worker) || (task.roomId && !rt.roomOf(task.roomId)?.members.includes(worker))) { task.error = 'The administrator or assigned member is unavailable.'; continue }
+      if (!coordinator || !rt.botOf(worker) || (task.roomId && !rt.roomOf(task.roomId)?.members.includes(worker))) {
+        dispatchError(task, 'The administrator or assigned member is unavailable.')
+        continue
+      }
       const validate = () => {
         if (data().tasks[task.id] !== task || data().tasks[root.id] !== root || rt.readOnly() !== undefined || ended(root) || paused(task) || !ready(task) || owner(task) !== coordinator) refuse('The plan changed before dispatch.')
       }
@@ -132,7 +143,7 @@ export function install(rt) {
         if (!task.planningNoticeId) {
           const noticeId = randomUUID()
           await rt.mekArrangeTodo({ rootId: root.executionId, owner: coordinator, roomId: root.roomId, goal: root.title, criteria: root.criteria, taskId: root.id, noticeId, validate,
-            prepared: id => { root.executionId = id; root.coordinator = coordinator; root.planningNoticeId = noticeId; bump(root) } })
+            prepared: id => { root.executionId = id; root.coordinator = coordinator; root.planningNoticeId = noticeId; bump(root); dispatchVersion++ } })
         }
         continue
       }
@@ -145,14 +156,19 @@ export function install(rt) {
           prepared: ids => {
             if (ended(root) || paused(task) || !ready(task) || owner(task) !== coordinator) refuse('The plan changed before dispatch.')
             root.executionId = ids.rootId; root.coordinator = coordinator
+            dispatchVersion++
             if (ids.workId) { task.workId = ids.workId; task.attempts.push(ids.workId); task.inputVersions = versions; task.status = 'running'; delete task.error; bump(task) }
           } })
       } catch (error) {
-        task.error = error.message
-        if (task.workId && !own(state.mekTasks?.outbox, task.workId)) { task.status = 'unknown'; task.error = 'Dispatch was interrupted. Check the existing work before retrying.' }
+        if (task.workId && !own(state.mekTasks?.outbox, task.workId)) dispatchError(task, 'Dispatch was interrupted. Check the existing work before retrying.', 'unknown')
+        else dispatchError(task, error.message)
       }
     }
-    await save()
+    if (dispatchVersion !== savedDispatchVersion) {
+      const version = dispatchVersion
+      await save()
+      savedDispatchVersion = version
+    }
   }
   async function pump() {
     if (stopped || rt.readOnly() !== undefined) return

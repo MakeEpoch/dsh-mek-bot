@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createRuntime } from '../index.js'
 import { install as installTeam } from '../src/host/mek-team.js'
 import { fakeContext } from './fake-ctx.js'
@@ -168,6 +169,28 @@ test('native feed pushes compact team and approval notices and replays the curre
   await finished
   assert.equal((await next()).event, 'live')
   assert.deepEqual((await next()).data.approvals, [])
+})
+
+test('opted-in native feeds get one full team snapshot followed by changes only', { timeout: 5_000 }, async t => {
+  const { call, stop, routes } = start({ native: true })
+  t.after(stop)
+  const next = reader(await routes['/api/bot/feed'].fetch(new Request('http://localhost/api/bot/feed?state=1&locale=zh')))
+  assert.equal((await next()).event, 'hello')
+  const initial = await next()
+  assert.equal(initial.event, 'team-state')
+  assert.equal(initial.data.bots[0].name, 'Chief')
+  await call('set-prefs', { motion: 'lively' })
+  assert.equal((await next()).event, 'revision')
+  const patch = await next()
+  assert.equal(patch.event, 'team-patch')
+  assert.equal(patch.data.prefs.motion, 'lively')
+  assert.equal('bots' in patch.data, false)
+  await call('set-prefs', { motion: 'lively' })
+  assert.equal((await next()).event, 'revision')
+  await delay(400)
+  await call('set-prefs', { motion: 'quiet' })
+  assert.equal((await next()).event, 'revision')
+  assert.equal((await next()).data.prefs.motion, 'quiet')
 })
 
 test('the chat endpoint pages a Bot\'s own chat from the newest part back', async (t) => {
