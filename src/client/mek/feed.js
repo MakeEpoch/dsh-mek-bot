@@ -1,9 +1,10 @@
 import { openFeed as connectFeed } from '../bot-view/feed-transport.js'
 
-// Native notices and the mounted Bot pane share one stream. Hidden tabs poll
-// state through their existing catch-up timers and release scarce HTTP sockets.
+// Native notices and the mounted Bot pane share one stream. Hidden tabs
+// release scarce HTTP sockets.
 const listeners = new Set()
 let disconnect = null
+let latestNotices
 
 // DSH also keeps a live connection. Sharing only within a document still leaves
 // several visible windows able to fill the HTTP/1.1 connection pool.
@@ -28,7 +29,10 @@ function connectVisible(emit) {
       emit(event, data)
       post({ type: 'event', event, data })
     })
-    else emit('hello', {})
+    else {
+      emit('hello', {})
+      post({ type: 'sync-notices', to: leader })
+    }
   }
   const schedule = () => { clearTimeout(pending); pending = setTimeout(elect, 100) }
   channel.onmessage = ({ data }) => {
@@ -39,7 +43,9 @@ function connectVisible(emit) {
       schedule()
     } else if (data.type === 'leave') {
       peers.delete(data.from); schedule()
-    } else if (data.type === 'event' && data.from === leader && typeof data.event === 'string') emit(data.event, data.data)
+    } else if (data.type === 'sync-notices' && data.to === id && leader === id && latestNotices !== undefined) {
+      post({ type: 'event', event: 'notices', data: latestNotices, to: data.from })
+    } else if (data.type === 'event' && data.from === leader && (!data.to || data.to === id) && typeof data.event === 'string') emit(data.event, data.data)
   }
   post({ type: 'join' }); schedule()
   const heartbeat = setInterval(() => { post({ type: 'presence' }); elect() }, 3000)
@@ -54,6 +60,9 @@ function notify(listener, event, data) {
 }
 
 function publish(event, data) {
+  if (event === 'hello') latestNotices = data.notices
+  else if (event === 'notices') latestNotices = data
+  else if (event === 'lost') latestNotices = undefined
   for (const listener of [...listeners]) notify(listener, event, data)
 }
 
@@ -63,6 +72,7 @@ function followVisibility() {
   } else if (disconnect) {
     disconnect()
     disconnect = null
+    latestNotices = undefined
   }
 }
 
@@ -76,7 +86,7 @@ export function openFeed(onEvent) {
   followVisibility()
   // A late subscriber needs the same catch-up signal a fresh connection receives.
   if (alreadyConnected) queueMicrotask(() => {
-    if (listeners.has(listener)) notify(listener, 'hello', {})
+    if (listeners.has(listener)) notify(listener, 'hello', { notices: latestNotices })
   })
   return () => {
     if (!listeners.delete(listener)) return

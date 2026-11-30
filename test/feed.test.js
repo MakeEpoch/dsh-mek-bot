@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { apply } from '../index.js'
+import { createRuntime } from '../index.js'
+import { install as installTeam } from '../src/host/mek-team.js'
 import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
@@ -24,7 +25,7 @@ const TEAM = {
 const userMessage = (text, time) => ({ type: 'user/message', time, data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } })
 const botMessage = (text, time, turn = 1) => ({ type: 'assistant/message', time, data: { turn, message: { content: [{ type: 'text', text }] } } })
 
-function start({ pages = {}, services = {} } = {}) {
+function start({ pages = {}, services = {}, native = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-feed-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext({ services })
@@ -39,7 +40,7 @@ function start({ pages = {}, services = {} } = {}) {
     routes[options.path] = options
     return register(options)
   }
-  apply(ctx, { home })
+  const rt = createRuntime(ctx, { home }, native ? installTeam : undefined)
   const call = async (endpoint, payload) => {
     const response = await routes['/api/bot'].fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))
     return response.json()
@@ -48,7 +49,7 @@ function start({ pages = {}, services = {} } = {}) {
     await ctx.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   }
-  return { ctx, call, stop, routes }
+  return { ctx, call, stop, routes, rt }
 }
 
 // Reads Server-Sent Events off a response, one `{ event, data }` per call.
@@ -134,6 +135,39 @@ test('a window that stops reading the feed is dropped', { timeout: 10_000 }, asy
   let count = 0
   while (await next() !== undefined) count += 1
   assert.equal(count > 1 && count < 1000, true)
+})
+
+test('native feed pushes compact team and approval notices and replays the current snapshot', { timeout: 5_000 }, async t => {
+  const { ctx, call, stop, routes, rt } = start({ native: true })
+  t.after(stop)
+  const abort = new AbortController()
+  t.after(() => abort.abort())
+  const connect = async () => reader(await routes['/api/bot/feed'].fetch(
+    new Request('http://localhost/api/bot/feed', { signal: abort.signal })))
+  const next = await connect()
+  assert.deepEqual((await next()).data.notices, (await call('mek-notices')).value)
+  const record = await rt.mekRecordActivity({ botId: 'm1', status: 'blocked', summary: 'Needs a decision' })
+  assert.equal((await next()).event, 'revision')
+  const pushed = await next()
+  assert.equal(pushed.event, 'notices')
+  assert.deepEqual(pushed.data.mekTeam.events, [{
+    id: record.id, botId: 'm1', botName: 'Chief', at: record.at, summary: 'Needs a decision', attention: true,
+  }])
+  const approve = ctx.listeners.get('approval/request')[0]
+  let settle
+  const finished = approve({ agent: { id: 'm1c' }, toolName: 'test-tool', reason: 'Private approval details' },
+    () => new Promise(resolve => { settle = resolve }))
+  assert.equal((await next()).event, 'live')
+  const waiting = await next()
+  assert.equal(waiting.event, 'notices')
+  assert.equal(waiting.data.approvals[0].tool, 'test-tool')
+  assert.doesNotMatch(JSON.stringify(waiting.data), /Private approval details|instructions/)
+  const reconnect = await connect()
+  assert.deepEqual((await reconnect()).data.notices, waiting.data)
+  settle()
+  await finished
+  assert.equal((await next()).event, 'live')
+  assert.deepEqual((await next()).data.approvals, [])
 })
 
 test('the chat endpoint pages a Bot\'s own chat from the newest part back', async (t) => {

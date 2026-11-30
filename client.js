@@ -9476,6 +9476,7 @@ function openFeed(onEvent) {
 // src/client/mek/feed.js
 var listeners2 = /* @__PURE__ */ new Set();
 var disconnect = null;
+var latestNotices;
 function connectVisible(emit) {
   let channel;
   try {
@@ -9501,7 +9502,10 @@ function connectVisible(emit) {
       emit(event, data);
       post({ type: "event", event, data });
     });
-    else emit("hello", {});
+    else {
+      emit("hello", {});
+      post({ type: "sync-notices", to: leader });
+    }
   };
   const schedule = () => {
     clearTimeout(pending);
@@ -9516,7 +9520,9 @@ function connectVisible(emit) {
     } else if (data.type === "leave") {
       peers.delete(data.from);
       schedule();
-    } else if (data.type === "event" && data.from === leader && typeof data.event === "string") emit(data.event, data.data);
+    } else if (data.type === "sync-notices" && data.to === id && leader === id && latestNotices !== void 0) {
+      post({ type: "event", event: "notices", data: latestNotices, to: data.from });
+    } else if (data.type === "event" && data.from === leader && (!data.to || data.to === id) && typeof data.event === "string") emit(data.event, data.data);
   };
   post({ type: "join" });
   schedule();
@@ -9541,6 +9547,9 @@ function notify(listener, event, data) {
   }
 }
 function publish(event, data) {
+  if (event === "hello") latestNotices = data.notices;
+  else if (event === "notices") latestNotices = data;
+  else if (event === "lost") latestNotices = void 0;
   for (const listener of [...listeners2]) notify(listener, event, data);
 }
 function followVisibility() {
@@ -9549,6 +9558,7 @@ function followVisibility() {
   } else if (disconnect) {
     disconnect();
     disconnect = null;
+    latestNotices = void 0;
   }
 }
 function openFeed2(onEvent) {
@@ -9559,7 +9569,7 @@ function openFeed2(onEvent) {
   if (first) globalThis.document.addEventListener("visibilitychange", followVisibility);
   followVisibility();
   if (alreadyConnected) queueMicrotask(() => {
-    if (listeners2.has(listener)) notify(listener, "hello", {});
+    if (listeners2.has(listener)) notify(listener, "hello", { notices: latestNotices });
   });
   return () => {
     if (!listeners2.delete(listener)) return;
@@ -23544,14 +23554,25 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   }, [prefs]);
   (0, import_react72.useEffect)(() => {
     if (!requests) return;
-    const show2 = () => {
+    let stopped = false;
+    const show2 = async () => {
       const id = requests.getSnapshot();
-      if (!id) return;
-      actions.openSession(id);
+      if (!id || document.hidden) return;
+      await team.refresh().catch(() => {
+      });
+      if (stopped || requests.getSnapshot() !== id) return;
+      const { byId, roomsById } = team.roster.getSnapshot();
+      if (byId[id] || roomsById[id]) actions.openSession(id);
       requests.set(null);
     };
-    show2();
-    return requests.subscribe(show2);
+    const unsubscribe = requests.subscribe(show2);
+    document.addEventListener("visibilitychange", show2);
+    void show2();
+    return () => {
+      stopped = true;
+      unsubscribe();
+      document.removeEventListener("visibilitychange", show2);
+    };
   }, [team, requests]);
   const OverviewPage = (0, import_react72.useMemo)(() => function OverviewPage2() {
     return /* @__PURE__ */ import_react72.default.createElement(TeamOverview, { team, ctx, embedded: true });
@@ -23573,10 +23594,11 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   const themed = themeCss(allThemes()[prefs?.theme] ?? allThemes().deepseek, prefs?.accent);
   return /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react72.default.createElement(TeamHeader, { team, views }), /* @__PURE__ */ import_react72.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, { key: shown }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react72.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react72.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react72.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react72.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react72.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react72.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react72.default.createElement(ErrorToast, { ...views })));
 }
-function NativeBot({ ctx, requests, teamState, useSessionStatus, nativeTasks }) {
+function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, nativeTasks }) {
   const root = (0, import_react72.useRef)(null);
   const [ready, setReady] = (0, import_react72.useState)(false);
   const [viewport, setViewport] = (0, import_react72.useState)(0);
+  (0, import_react72.useLayoutEffect)(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState]);
   (0, import_react72.useLayoutEffect)(() => {
     const release = mountScene(root.current);
     const measure = () => setViewport(root.current?.clientWidth ?? 0);
@@ -23632,6 +23654,92 @@ function noticeApprovals({ work, roster, shownSession, openSession, since = Date
 }
 
 // src/client/mek/notifications.js
+var FEED_GRACE_MS = 1500;
+var FALLBACK_MS = 6e4;
+function receiveNotices(update) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer, pending, connected = false;
+  const schedule = () => {
+    if (!connected && !pending && timer === void 0) timer = setTimeout(read2, FEED_GRACE_MS);
+  };
+  async function read2() {
+    timer = void 0;
+    pending = call("mek-notices", null, signal);
+    try {
+      const value = await pending;
+      if (!signal.aborted && !connected) update(value);
+    } catch {
+    } finally {
+      pending = void 0;
+      if (!signal.aborted && !connected && timer === void 0) timer = setTimeout(read2, FALLBACK_MS);
+    }
+  }
+  const setDisconnected = () => {
+    connected = false;
+    schedule();
+  };
+  const close = openFeed2((event, data) => {
+    const snapshot = event === "notices" ? data : event === "hello" ? data.notices : void 0;
+    if (snapshot) {
+      connected = true;
+      clearTimeout(timer);
+      timer = void 0;
+      update(snapshot);
+    } else if (event === "hello" || event === "lost") setDisconnected();
+  });
+  const visibility = () => {
+    if (document.hidden) setDisconnected();
+    else if (!connected) {
+      clearTimeout(timer);
+      timer = void 0;
+      schedule();
+    }
+  };
+  document.addEventListener("visibilitychange", visibility);
+  schedule();
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", visibility);
+    close();
+  };
+}
+function followNativeNotices(options) {
+  const roster = createSource(EMPTY_ROSTER);
+  const work = createSource({ approvals: [] });
+  const stopWatch = watchNativeNotices({ roster, work }, options);
+  let stopFeed, permission, stopped = false;
+  const sync = () => {
+    if (globalThis.Notification?.permission === "granted") {
+      stopFeed ??= receiveNotices(({ approvals, ...value }) => {
+        roster.set(indexRoster(value));
+        work.set({ approvals });
+      });
+    } else if (stopFeed) {
+      stopFeed();
+      stopFeed = void 0;
+    }
+  };
+  sync();
+  window.addEventListener("focus", sync);
+  document.addEventListener("visibilitychange", sync);
+  void globalThis.navigator?.permissions?.query({ name: "notifications" }).then((status) => {
+    if (stopped) return;
+    permission = status;
+    permission.addEventListener("change", sync);
+    sync();
+  }).catch(() => {
+  });
+  return () => {
+    stopped = true;
+    stopWatch();
+    stopFeed?.();
+    permission?.removeEventListener("change", sync);
+    document.removeEventListener("visibilitychange", sync);
+    window.removeEventListener("focus", sync);
+  };
+}
 function watchNativeNotices(team, { notifyClass = globalThis.Notification, storage = globalThis.sessionStorage, since = Date.now(), shownSession = () => team.shown.getSnapshot(), show: show2 = (id) => team.actions.openSession(id) } = {}) {
   const stopApprovals = noticeApprovals({ work: team.work, roster: team.roster, shownSession, openSession: show2, since });
   const key = "mek-bot:noticed-events";
@@ -23673,6 +23781,8 @@ function watchNativeNotices(team, { notifyClass = globalThis.Notification, stora
 
 // src/client/mek/team-state.js
 var NO_WORK2 = { bots: {}, approvals: [] };
+var REFRESH_WINDOW_MS = 300;
+var CATCH_UP_MS = 6e4;
 var setChanged = (source, value) => {
   if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value);
 };
@@ -23682,7 +23792,7 @@ function createTeamState(locale) {
   const work = createSource(NO_WORK2);
   const memoryNews = createSource({});
   const error = createSource(null);
-  let liveKey, newsKey, controller, pending, queued;
+  let liveKey, newsKey, readActive;
   async function load(signal) {
     const current = roster.getSnapshot();
     const value = await call("state", { since: current.revision, models: current.modelsKey ?? "", locale, live: liveKey, taskSummary: true }, signal);
@@ -23711,42 +23821,68 @@ function createTeamState(locale) {
       }
     }
   }
-  function refresh() {
-    if (!controller) return Promise.resolve();
-    if (pending) {
-      queued ??= pending.catch(() => {
-      }).then(() => {
-        queued = null;
-        return refresh();
-      });
-      return queued;
-    }
+  function activate() {
+    const controller = new AbortController();
     const { signal } = controller;
-    pending = load(signal).catch((failure) => {
-      if (!signal.aborted) error.set(failure);
-      throw failure;
-    }).finally(() => {
-      pending = null;
-    });
-    return pending;
-  }
-  function start() {
-    controller = new AbortController();
+    let pending, queued, scheduled;
+    function refresh() {
+      if (signal.aborted) return Promise.resolve();
+      if (pending) {
+        queued ??= pending.catch(() => {
+        }).then(() => {
+          queued = null;
+          return refresh();
+        });
+        return queued;
+      }
+      pending = load(signal).catch((failure) => {
+        if (!signal.aborted) error.set(failure);
+        throw failure;
+      }).finally(() => {
+        pending = null;
+      });
+      return pending;
+    }
+    readActive = refresh;
     const read2 = () => void refresh().catch(() => {
     });
     const stopFeed = openFeed2((event) => {
-      if (["hello", "revision", "live"].includes(event)) read2();
+      if (event !== "hello" && event !== "revision" && event !== "live") return;
+      scheduled ??= setTimeout(() => {
+        scheduled = void 0;
+        read2();
+      }, REFRESH_WINDOW_MS);
     });
-    const timer = setInterval(read2, 15e3);
+    const timer = setInterval(read2, CATCH_UP_MS);
     read2();
     return () => {
+      readActive = void 0;
       controller.abort();
-      controller = null;
       stopFeed();
+      clearTimeout(scheduled);
       clearInterval(timer);
     };
   }
-  return { roster, activity, work, memoryNews, error, refresh, start };
+  function start(panelInfo, panelId) {
+    let stop;
+    const sync = () => {
+      if (!document.hidden && (!panelInfo || panelInfo.getSnapshot().activePanelId === panelId)) {
+        stop ??= activate();
+      } else {
+        stop?.();
+        stop = void 0;
+      }
+    };
+    const unsubscribe = panelInfo?.subscribe(sync);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      unsubscribe?.();
+      document.removeEventListener("visibilitychange", sync);
+      stop?.();
+    };
+  }
+  return { roster, activity, work, memoryNews, error, refresh: () => readActive?.() ?? Promise.resolve(), start };
 }
 
 // src/client/mek/index.jsx
@@ -23757,8 +23893,7 @@ function apply(ctx) {
   const requests = createSource(null);
   const nativeTasks = createNativeTasks(ctx);
   const teamState = createTeamState(createLocale(globalThis.navigator?.language ?? "en").getLocale().active);
-  ctx.effect(() => teamState.start());
-  ctx.effect(() => watchNativeNotices(teamState, {
+  ctx.effect(() => followNativeNotices({
     show: (id) => {
       requests.set(id);
       ctx.layout.selectPanel(PANEL);
@@ -23767,7 +23902,7 @@ function apply(ctx) {
   }));
   const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react73.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react73.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react73.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
   ctx.slots.inject("main", () => {
-    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, requests, teamState, useSessionStatus, nativeTasks }));
+    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, panelId: PANEL, requests, teamState, useSessionStatus, nativeTasks }));
     ctx.effect(() => rememberPanel(ctx.layout, PANEL));
   });
   ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: -50, label: () => "Bot" }, Icon));

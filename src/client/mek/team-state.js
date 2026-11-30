@@ -3,18 +3,20 @@ import { createSource, EMPTY_ROSTER, indexRoster } from '../sources.js'
 import { openFeed } from './feed.js'
 
 const NO_WORK = { bots: {}, approvals: [] }
+const REFRESH_WINDOW_MS = 300
+const CATCH_UP_MS = 60_000
 const setChanged = (source, value) => {
   if (JSON.stringify(source.getSnapshot()) !== JSON.stringify(value)) source.set(value)
 }
 
-// The pane and desktop notices share one roster and one conditional state read.
+// Keep the snapshot across visits, and only synchronize it while the pane is visible.
 export function createTeamState(locale) {
   const roster = createSource(EMPTY_ROSTER)
   const activity = createSource({})
   const work = createSource(NO_WORK)
   const memoryNews = createSource({})
   const error = createSource(null)
-  let liveKey, newsKey, controller, pending, queued
+  let liveKey, newsKey, readActive
 
   async function load(signal) {
     const current = roster.getSnapshot()
@@ -43,27 +45,58 @@ export function createTeamState(locale) {
     }
   }
 
-  function refresh() {
-    if (!controller) return Promise.resolve()
-    if (pending) {
-      // A mutation or event can arrive after the running request took its snapshot.
-      queued ??= pending.catch(() => {}).then(() => { queued = null; return refresh() })
-      return queued
-    }
+  function activate() {
+    const controller = new AbortController()
     const { signal } = controller
-    pending = load(signal).catch(failure => { if (!signal.aborted) error.set(failure); throw failure })
-      .finally(() => { pending = null })
-    return pending
-  }
-
-  function start() {
-    controller = new AbortController()
+    let pending, queued, scheduled
+    function refresh() {
+      if (signal.aborted) return Promise.resolve()
+      if (pending) {
+        // A mutation or event can arrive after the running request took its snapshot.
+        queued ??= pending.catch(() => {}).then(() => { queued = null; return refresh() })
+        return queued
+      }
+      pending = load(signal).catch(failure => { if (!signal.aborted) error.set(failure); throw failure })
+        .finally(() => { pending = null })
+      return pending
+    }
+    readActive = refresh
     const read = () => void refresh().catch(() => {})
-    const stopFeed = openFeed(event => { if (['hello', 'revision', 'live'].includes(event)) read() })
-    const timer = setInterval(read, 15_000)
+    const stopFeed = openFeed(event => {
+      if (event !== 'hello' && event !== 'revision' && event !== 'live') return
+      scheduled ??= setTimeout(() => { scheduled = undefined; read() }, REFRESH_WINDOW_MS)
+    })
+    // The feed does not report all catalog, connector and capability changes.
+    const timer = setInterval(read, CATCH_UP_MS)
     read()
-    return () => { controller.abort(); controller = null; stopFeed(); clearInterval(timer) }
+    return () => {
+      readActive = undefined
+      controller.abort()
+      stopFeed()
+      clearTimeout(scheduled)
+      clearInterval(timer)
+    }
   }
 
-  return { roster, activity, work, memoryNews, error, refresh, start }
+  function start(panelInfo, panelId) {
+    let stop
+    const sync = () => {
+      if (!document.hidden && (!panelInfo || panelInfo.getSnapshot().activePanelId === panelId)) {
+        stop ??= activate()
+      } else {
+        stop?.()
+        stop = undefined
+      }
+    }
+    const unsubscribe = panelInfo?.subscribe(sync)
+    document.addEventListener('visibilitychange', sync)
+    sync()
+    return () => {
+      unsubscribe?.()
+      document.removeEventListener('visibilitychange', sync)
+      stop?.()
+    }
+  }
+
+  return { roster, activity, work, memoryNews, error, refresh: () => readActive?.() ?? Promise.resolve(), start }
 }

@@ -116,6 +116,20 @@ test('four visible documents and eight consumers share one origin stream', async
   for (const events of received) assert.equal(events.filter(event => event === 'message').length, 2)
 })
 
+test('a new document receives the notice snapshot from the current stream owner', async t => {
+  const Channel = channelBus()
+  const owner = page(false, Channel)
+  t.after(owner.openFeed(() => {}))
+  await settle()
+  const notices = { approvals: [{ id: 'waiting' }] }
+  owner.connections[0].listener('hello', { revision: 1, notices })
+  const peer = page(false, Channel), replayed = []
+  t.after(peer.openFeed((event, data) => { if (event === 'notices') replayed.push(data) }))
+  await settle()
+  assert.equal(peer.connections.length, 0)
+  assert.deepEqual(replayed, [notices])
+})
+
 test('another visible document takes over when the stream owner leaves', async t => {
   const Channel = channelBus(), pages = [page(false, Channel), page(false, Channel)]
   const stops = pages.map(view => view.openFeed(() => {}))

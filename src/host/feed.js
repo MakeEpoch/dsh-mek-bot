@@ -2,6 +2,7 @@
 // the team itself (the desktop app) instead of polling.
 //   revision  the team was saved: ask for `state` again
 //   live      work changed without a new revision: ask for `state` again
+//   notices   native desktop notification data changed
 //   message   a new entry of a Bot's own chat, as the `chat` endpoint returns it
 //   stream    the reply a Bot is writing: a start, its text as it comes, an end
 import { ROUTE } from './constants.js'
@@ -31,9 +32,19 @@ export function install(rt) {
     const chunk = encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
     for (const controller of clients) send(controller, chunk)
   }
+  let lastNotices
+  const publishNotices = () => {
+    if (!rt.mekNoticeView || clients.size === 0) return
+    const json = JSON.stringify(rt.mekNoticeView())
+    if (lastNotices === json) return
+    lastNotices = json
+    const chunk = encoder.encode(`event: notices\ndata: ${json}\n\n`)
+    for (const controller of clients) send(controller, chunk)
+  }
 
   rt.stateSaved = () => {
     if (clients.size > 0) publish('revision', { revision: state.revision })
+    publishNotices()
   }
 
   let liveTimer
@@ -42,6 +53,7 @@ export function install(rt) {
     liveTimer = setTimeout(() => {
       liveTimer = undefined
       publish('live', {})
+      publishNotices()
     }, LIVE_DELAY_MS)
   }
   rt.notifyWorkChanged = live
@@ -88,17 +100,21 @@ export function install(rt) {
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: async (request) => {
+      if (rt.mekNoticeView) await rt.load()
       let controller
       const body = new ReadableStream({
         start(own) {
           controller = own
+          const notices = rt.mekNoticeView?.()
+          if (notices && clients.size === 0) lastNotices = JSON.stringify(notices)
           clients.add(own)
-          send(own, encoder.encode(`event: hello\ndata: ${JSON.stringify({ revision: state.revision })}\n\n`))
+          send(own, encoder.encode(`event: hello\ndata: ${JSON.stringify({ revision: state.revision, notices })}\n\n`))
         },
         cancel() { leave(controller) },
       })
-      request.signal.addEventListener('abort', () => leave(controller), { once: true })
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } })
+      if (request.signal.aborted) leave(controller)
+      else request.signal.addEventListener('abort', () => leave(controller), { once: true })
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } })
     },
   }), 'ds-bot: live feed route')
 

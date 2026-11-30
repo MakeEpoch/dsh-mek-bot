@@ -31,9 +31,11 @@ export function install(rt) {
       at: Date.now(),
     }
     pending.set(id, entry)
+    rt.notifyWorkChanged?.()
     rt.noteApproval?.(sessionId, { tool: entry.tool, reason: entry.reason.slice(0, 200) })
     const settled = () => {
       pending.delete(id)
+      rt.notifyWorkChanged?.()
       rt.noteApproval?.(sessionId, undefined)
     }
     if (owner === undefined && taskOwner === undefined) return Promise.resolve(next()).finally(settled)

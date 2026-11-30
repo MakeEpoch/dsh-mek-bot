@@ -147,8 +147,26 @@ export function install(rt) {
   }
 
   rt.mekTeamView = () => ({ config: config(), events: eventsView(), policies: rt.mekPolicyView?.() ?? {}, knowledge: rt.mekKnowledgeView?.() ?? [], workflows: rt.mekWorkflowsView?.() ?? [], browser: rt.mekBrowserView?.() ?? { available: false } })
+  rt.mekNoticeView = () => {
+    const approvals = rt.approvalsView().map(({ id, at, sessionId, botId, roomId, taskOwner, tool }) =>
+      ({ id, at, sessionId, botId, roomId, taskOwner, tool }))
+    const botIds = new Set(approvals.flatMap(({ botId, taskOwner }) => [botId, taskOwner]))
+    const roomIds = new Set(approvals.map(({ roomId }) => roomId))
+    const saved = state.mekTeam?.version === 1 ? state.mekTeam : undefined
+    const { notifications = true, supervisorBotId = state.mainBotIds[0] ?? null } = saved?.config ?? {}
+    const events = notifications ? (saved?.events ?? []).slice(-100).reverse()
+      .filter(event => event.attention && !event.readAt)
+      .map(({ id, botId, botName, at, summary }) => ({ id, botId, botName, at, summary, attention: true })) : []
+    return {
+      approvals,
+      bots: [...botIds].map(rt.botOf).filter(Boolean).map(({ id, name }) => ({ id, name, sessionId: rt.chatOf(id) })),
+      rooms: [...roomIds].map(rt.roomOf).filter(Boolean).map(({ id, name }) => ({ id, name })),
+      mekTeam: { config: { notifications, supervisorBotId }, events },
+    }
+  }
   rt.mekTeamEndpoint = async (endpoint, body = {}) => {
     await rt.load()
+    if (endpoint === 'mek-notices') return rt.mekNoticeView()
     if (endpoint === 'mek-activity-list') return eventsView(body)
     if (endpoint === 'mek-team-config') return updateConfig(body)
     if (endpoint === 'mek-activity-read') {

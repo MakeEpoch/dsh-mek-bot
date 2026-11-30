@@ -56,6 +56,7 @@ let groupApproval=false
 let refusePanel=true
 const panelReplies=[]
 const feedControllers=new Set()
+let onStateRead
 let nativeStatuses=new Map()
 const nativeListeners=new Set()
 const sessionStatus={getSnapshot:()=>nativeStatuses,subscribe:listener=>{nativeListeners.add(listener);return()=>nativeListeners.delete(listener)}}
@@ -64,7 +65,7 @@ const fetch = async (url,options={}) => {
  if(url.endsWith('/feed')) return new Response(new ReadableStream({ start(controller) { feedControllers.add(controller);options.signal?.addEventListener('abort',()=>{feedControllers.delete(controller);controller.close()},{once:true}) } }))
  const {endpoint,payload} = JSON.parse(options.body)
  let value=null
- if(endpoint==='state') value=roster()
+ if(endpoint==='state') {value=roster();onStateRead?.()}
  else if(endpoint==='set-flags') { if(payload.pinned)favorites.add(payload.id);else favorites.delete(payload.id);revision++ }
  else if(endpoint==='mek-task-list') value={tasks:roster().tasks,nextCursor:null}
  else if(endpoint==='room-chat') value=groupHistory ? groupHistory(payload.cursor) : {sessionId:payload.roomId,part:0,items:[],cursor:null,progress:groupProgress}
@@ -102,7 +103,16 @@ const renderMain=props=>root.render(React.createElement(main.component,props))
 const originalError=console.error;console.error=logger.error
 const pause=()=>new Promise(resolve=>setTimeout(resolve,15))
 async function refresh() {
- await act(async()=>{revision++;for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode('event: live\ndata: {}\n\n'));await pause();await pause()})
+ await act(async()=>{
+  let timer
+  const stateRead=new Promise((resolve,reject)=>{
+   onStateRead=resolve
+   timer=setTimeout(()=>reject(new Error('Feed update did not refresh state')),2000)
+  })
+  revision++
+  for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode('event: live\ndata: {}\n\n'))
+  try {await stateRead;await pause()} finally {onStateRead=undefined;clearTimeout(timer)}
+ })
 }
 async function publish(pending, sessionId='main') {
  await act(async()=>{nativeStatuses=new Map(pending?[[sessionId,{pendingInteraction:pending}]]:[]);for(const listener of nativeListeners)listener();await pause()})

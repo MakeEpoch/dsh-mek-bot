@@ -104,12 +104,24 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   }, [prefs])
   useEffect(() => {
     if (!requests) return
-    const show = () => {
+    let stopped = false
+    const show = async () => {
       const id = requests.getSnapshot()
-      if (!id) return
-      actions.openSession(id); requests.set(null)
+      if (!id || document.hidden) return
+      await team.refresh().catch(() => {})
+      if (stopped || requests.getSnapshot() !== id) return
+      const { byId, roomsById } = team.roster.getSnapshot()
+      if (byId[id] || roomsById[id]) actions.openSession(id)
+      requests.set(null)
     }
-    show(); return requests.subscribe(show)
+    const unsubscribe = requests.subscribe(show)
+    document.addEventListener('visibilitychange', show)
+    void show()
+    return () => {
+      stopped = true
+      unsubscribe()
+      document.removeEventListener('visibilitychange', show)
+    }
   }, [team, requests])
   const OverviewPage = useMemo(() => function OverviewPage() { return <TeamOverview team={team} ctx={ctx} embedded /> }, [team, ctx])
   const hostSessions = useSyncExternalStore(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot)
@@ -136,10 +148,11 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   </>
 }
 
-export function NativeBot({ ctx, requests, teamState, useSessionStatus, nativeTasks }) {
+export function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, nativeTasks }) {
   const root = useRef(null)
   const [ready, setReady] = useState(false)
   const [viewport, setViewport] = useState(0)
+  useLayoutEffect(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState])
   useLayoutEffect(() => {
     const release = mountScene(root.current)
     // DSH can resize this pane without a window resize (sidebar or other panels).
