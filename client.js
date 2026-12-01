@@ -3185,8 +3185,8 @@ function useDockHold(sessionId, kind, requestId2, actions, inline) {
 }
 
 // src/client/sources.js
-function createSource(initial) {
-  let value = initial;
+function createSource(initial2) {
+  let value = initial2;
   const listeners4 = /* @__PURE__ */ new Set();
   return {
     getSnapshot: () => value,
@@ -4811,8 +4811,8 @@ function donut({ categories, series }, width, active, hover) {
   });
   return { parts, height: size, size, points, total, values, categories };
 }
-function useWidth(box, initial) {
-  const [width, setWidth] = (0, import_react11.useState)(initial);
+function useWidth(box, initial2) {
+  const [width, setWidth] = (0, import_react11.useState)(initial2);
   (0, import_react11.useLayoutEffect)(() => {
     const node = box.current;
     if (!node || typeof ResizeObserver !== "function") return void 0;
@@ -7843,7 +7843,7 @@ function registerTheme(id, theme) {
 }
 var allThemes = () => ({ ...THEMES, ...customThemes });
 var MESSAGE_WIDTH = { min: 50, max: 100, step: 5 };
-var percent = (value, initial) => Number.isInteger(value) && value >= MESSAGE_WIDTH.min && value <= MESSAGE_WIDTH.max ? value : initial;
+var percent = (value, initial2) => Number.isInteger(value) && value >= MESSAGE_WIDTH.min && value <= MESSAGE_WIDTH.max ? value : initial2;
 var layoutOf = (prefs) => prefs?.layout === "flat" ? "flat" : "bubble";
 var thinkingShown = (prefs) => prefs?.thinking === true;
 var widthOf = (prefs) => percent(prefs?.width, 80);
@@ -8881,10 +8881,11 @@ function RelayEvent({ reply, bot, sessionId, actions }) {
   }
   return null;
 }
-function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi, useWork, showActivity = true, filterReply }) {
+function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi, useWork, showActivity = true, filterReply, liveRound }) {
   const [live, setLive] = (0, import_react22.useState)({ replies: [], speaking: [] });
+  const controlled = liveRound !== void 0;
   (0, import_react22.useEffect)(() => {
-    if (done) return void 0;
+    if (done || controlled) return void 0;
     let stop = false;
     let timer;
     let seen = "";
@@ -8904,8 +8905,8 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi
       stop = true;
       clearTimeout(timer);
     };
-  }, [done, sessionId, callId]);
-  let replies = live.replies;
+  }, [done, controlled, sessionId, callId]);
+  let replies = liveRound?.replies ?? live.replies;
   let broken = false;
   if (done) {
     const parsed = parseReplies(contentText(content));
@@ -8913,7 +8914,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi
     broken = parsed.broken;
   }
   if (filterReply) replies = replies.filter(filterReply);
-  const pending = !showActivity || done ? [] : live.speaking;
+  const pending = !showActivity || done ? [] : liveRound?.speaking ?? live.speaking;
   const doing = JSON.parse(useWork?.((work) => JSON.stringify(pending.map((id) => {
     const tool = work.bots?.[id]?.tool;
     return tool ? [tool, workPhrase(work.bots[id])] : [];
@@ -9503,8 +9504,27 @@ function openFeed(onEvent, { state = false } = {}) {
   };
 }
 
+// src/shared/room-chat-events.js
+var ROOM_CHAT_TOPIC = "bot.room-chat";
+function roomChatTopic(roomId) {
+  const bytes = new TextEncoder().encode(roomId);
+  if (!bytes.length || bytes.length > 88) return null;
+  const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${ROOM_CHAT_TOPIC}.r${key}`;
+}
+function roomChatTopicId(topic) {
+  const key = topic.slice(ROOM_CHAT_TOPIC.length + 2);
+  if (!topic.startsWith(`${ROOM_CHAT_TOPIC}.r`) || !/^(?:[a-f0-9]{2}){1,88}$/.test(key)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(key.match(/../g), (byte) => Number.parseInt(byte, 16)));
+  } catch {
+    return null;
+  }
+}
+
 // src/client/mek/feed.js
 var listeners2 = /* @__PURE__ */ new Map();
+var roomListeners = /* @__PURE__ */ new Set();
 var connection = null;
 var latestNotices, latestTeam;
 var shared;
@@ -9659,9 +9679,10 @@ function configureFeed(ctx) {
     shared = value;
     publish("lost", {});
     followVisibility();
+    for (const update of roomListeners) update();
   };
-  const initial = ctx.get?.("mekEvents");
-  select(initial?.version === 1 ? initial : void 0);
+  const initial2 = ctx.get?.("mekEvents");
+  select(initial2?.version === 1 ? initial2 : void 0);
   ctx.inject?.(["mekEvents"], (scope) => {
     const events = scope.get("mekEvents");
     if (events?.version !== 1) return;
@@ -9691,6 +9712,29 @@ function openFeed2(onEvent, { state = false } = {}) {
     if (!listeners2.delete(listener)) return;
     followVisibility();
     if (listeners2.size === 0) globalThis.document.removeEventListener("visibilitychange", followVisibility);
+  };
+}
+function openRoomFeed(roomId, listener) {
+  const topic = roomChatTopic(roomId);
+  let stop, mode;
+  const update = () => {
+    const next = globalThis.document.hidden ? void 0 : topic && shared?.topicFamilies ? shared : "compatibility";
+    if (next === mode) return;
+    stop?.();
+    if (mode) listener("lost", {});
+    mode = next;
+    if (mode === "compatibility") stop = openFeed2((event, data) => {
+      if (event === "hello" || event === "lost" || event === "room-chat-change" && data.roomId === roomId) listener(event, data);
+    });
+    else stop = mode?.subscribe(topic, listener);
+  };
+  roomListeners.add(update);
+  globalThis.document.addEventListener("visibilitychange", update);
+  update();
+  return () => {
+    roomListeners.delete(update);
+    globalThis.document.removeEventListener("visibilitychange", update);
+    stop?.();
   };
 }
 
@@ -22869,8 +22913,142 @@ function isLegacyTaskReminder(text5) {
   return /^Task [\da-f-]{36} has had no closable state for \d+ min[:.]/i.test(body) && body.endsWith("The group administrator owns this task; this notice does not call any member or start new work.");
 }
 
+// src/client/mek/use-group-chat.js
+var import_react63 = require("react");
+var initial = { items: [], cursor: null, searchCursor: null, loading: true };
+function mergeItems(existing, incoming) {
+  const entries2 = new Map(existing.map((item) => [item.key, item]));
+  for (const item of incoming) entries2.set(item.key, item);
+  return [...entries2.values()].sort((a, b) => a.part - b.part || a.seq - b.seq || a.block - b.block);
+}
+function useGroupChat(roomId, currentPart2, scroll, follow) {
+  const [view, setView] = (0, import_react63.useState)(initial);
+  const [error, setError] = (0, import_react63.useState)(null);
+  const [rounds, setRounds] = (0, import_react63.useState)([]);
+  const refresh = (0, import_react63.useRef)(null);
+  const keep = (0, import_react63.useRef)(null);
+  (0, import_react63.useEffect)(() => {
+    const abort = new AbortController();
+    const { signal } = abort;
+    let head, retry = sync, syncing = false, needsSync = false, paging = false;
+    let awaitingReady = true, catchingUp = true, roundRevision = 0, compatibility = false;
+    const buffered = [];
+    const read2 = (options) => call("room-chat", { roomId, live: true, ...options }, signal);
+    function append2(items) {
+      const fresh = items.filter((item) => item.sessionId === head.sessionId && item.seq > head.seq);
+      if (!fresh.length) return;
+      head.seq = fresh.at(-1).seq;
+      setView((old) => ({ ...old, items: mergeItems(old.items, fresh) }));
+    }
+    async function sync() {
+      clearTimeout(firstRead);
+      needsSync = true;
+      catchingUp = true;
+      if (syncing) return;
+      syncing = true;
+      try {
+        while (needsSync && !signal.aborted) {
+          needsSync = false;
+          const revision = roundRevision;
+          const resume = head && { sessionId: head.sessionId, afterSeq: head.seq };
+          let page = await read2({ resume });
+          const seq = page.seq;
+          const missing = [page.items];
+          while (page.beforeSeq != null && !signal.aborted) {
+            page = await read2({ resume: { ...resume, beforeSeq: page.beforeSeq } });
+            missing.push(page.items);
+          }
+          if (signal.aborted) return;
+          const caughtUp = page.afterSeq !== void 0;
+          const items = caughtUp ? missing.reverse().flat() : page.items;
+          head = { sessionId: page.sessionId, seq: caughtUp ? Math.max(seq, resume.afterSeq) : page.seq };
+          if (!caughtUp) retry = sync;
+          if (roundRevision === revision) setRounds(page.rounds ?? []);
+          setView((old) => caughtUp ? items.length ? { ...old, items: mergeItems(old.items, items) } : old : { items, cursor: page.cursor, searchCursor: page.searchCursor ?? null, loading: false });
+          if (retry === sync) setError(null);
+        }
+        if (head && !awaitingReady) {
+          catchingUp = false;
+          append2(buffered.splice(0).sort((a, b) => a.seq - b.seq));
+        }
+      } catch (failure) {
+        if (!signal.aborted) {
+          buffered.length = 0;
+          retry = sync;
+          setError(failure.message);
+          setView((old) => old.loading ? { ...old, loading: false } : old);
+        }
+      } finally {
+        syncing = false;
+      }
+    }
+    async function loadEarlier(cursor) {
+      if (paging || !head) return;
+      const sessionId = head.sessionId;
+      paging = true;
+      try {
+        const page = await read2({ cursor });
+        if (signal.aborted || head.sessionId !== sessionId) return;
+        const node = scroll.current;
+        if (node && page.items.length && !follow.current) {
+          keep.current = node.scrollHeight - node.scrollTop;
+        }
+        setView((old) => ({ ...old, items: mergeItems(old.items, page.items), cursor: page.cursor, searchCursor: page.searchCursor ?? null }));
+        retry = sync;
+        setError(null);
+      } catch (failure) {
+        if (!signal.aborted && head.sessionId === sessionId) {
+          retry = () => loadEarlier(cursor);
+          setError(failure.message);
+        }
+      } finally {
+        paging = false;
+      }
+    }
+    refresh.current = { loadEarlier, retry: () => retry(), partChanged(part) {
+      if (compatibility && head && part !== head.sessionId) void sync();
+    } };
+    const firstRead = setTimeout(sync, 1e3);
+    const stop = openRoomFeed(roomId, (event, data) => {
+      if (event === "lost") {
+        awaitingReady = true;
+        catchingUp = true;
+        buffered.length = 0;
+      } else if (event === "room-ready" || event === "hello" || event === "room-chat-change") {
+        compatibility = event !== "room-ready";
+        awaitingReady = false;
+        void sync();
+      } else if (event === "room-rounds") {
+        roundRevision += 1;
+        setRounds(data);
+      } else if (event === "room-items") {
+        if (syncing || awaitingReady) buffered.push(...data.items);
+        else if (catchingUp || head?.sessionId !== data.sessionId) return;
+        else append2(data.items);
+      }
+    });
+    return () => {
+      abort.abort();
+      clearTimeout(firstRead);
+      stop();
+      refresh.current = null;
+    };
+  }, [roomId, scroll, follow]);
+  (0, import_react63.useEffect)(() => {
+    refresh.current?.partChanged(currentPart2);
+  }, [currentPart2]);
+  (0, import_react63.useLayoutEffect)(() => {
+    const node = scroll.current;
+    if (keep.current !== null) {
+      node.scrollTop = node.scrollHeight - keep.current;
+      keep.current = null;
+    } else if (follow.current) node.scrollTop = node.scrollHeight;
+  }, [view.items, rounds, scroll, follow]);
+  return { view, error, rounds, refresh };
+}
+
 // src/client/mek/group-chat.jsx
-var import_react63 = __toESM(require("react"), 1);
+var import_react64 = __toESM(require("react"), 1);
 function GroupChat({ sessionId, team }) {
   const { hooks, actions } = team;
   const roster = hooks.useRoster((value) => value);
@@ -22882,135 +23060,57 @@ function GroupChat({ sessionId, team }) {
     state: entry.approvals.some((approval) => approval.roomId === sessionId) ? "ask" : "work"
   }));
   const activityKey = JSON.stringify(active);
-  const [view, setView] = (0, import_react63.useState)({ items: [], cursor: null, searchCursor: null, progress: [], loading: true });
-  const [error, setError] = (0, import_react63.useState)(null);
-  const scroll = (0, import_react63.useRef)(null);
-  const follow = (0, import_react63.useRef)(true);
-  const request = (0, import_react63.useRef)(null);
-  const refresh = (0, import_react63.useRef)(null);
-  (0, import_react63.useEffect)(() => {
-    let stopped = false;
-    const abort = new AbortController();
-    let knownSession, latestKey, lastRead = 0, refreshTimer;
-    const load = async (cursor) => {
-      if (request.current) return;
-      request.current = true;
-      try {
-        const page = await call("room-chat", { roomId: sessionId, visible: true, knownSession, cursor }, abort.signal);
-        if (stopped) return;
-        setError(null);
-        if (cursor === void 0) {
-          lastRead = Date.now();
-          const key = JSON.stringify([page.sessionId, page.items, page.progress]);
-          if (key === latestKey) return;
-          knownSession = page.sessionId;
-          latestKey = key;
-        }
-        const node = scroll.current;
-        const beforeHeight = cursor === void 0 ? null : node.scrollHeight;
-        setView((old) => {
-          const latest = cursor === void 0;
-          const changedPart = latest && old.sessionId && old.sessionId !== page.sessionId;
-          const entries3 = new Map((changedPart ? [] : old.items).map((item) => [item.key, item]));
-          for (const row of page.items) {
-            const item = { ...row, sessionId: row.sessionId ?? page.sessionId ?? sessionId, part: row.part ?? page.part ?? 0 };
-            item.key ??= `${item.sessionId}:${item.seq}:${item.kind}:${item.block ?? 0}`;
-            entries3.set(item.key, item);
-          }
-          const pageHistory = !latest || old.loading || changedPart;
-          return {
-            items: [...entries3.values()].sort((a, b) => a.part - b.part || a.seq - b.seq || (a.block ?? 0) - (b.block ?? 0)),
-            sessionId: latest ? page.sessionId : old.sessionId,
-            cursor: pageHistory ? page.cursor : old.cursor,
-            searchCursor: pageHistory ? page.searchCursor ?? null : old.searchCursor,
-            progress: page.progress,
-            loading: false,
-            beforeHeight
-          };
-        });
-      } catch (failure) {
-        if (!stopped) setError(failure.message);
-      } finally {
-        request.current = false;
-      }
-    };
-    refresh.current = load;
-    void load();
-    const off = team.chat.on((event) => {
-      if (!["hello", "revision", "live"].includes(event) || refreshTimer !== void 0) return;
-      refreshTimer = setTimeout(() => {
-        refreshTimer = void 0;
-        void load();
-      }, 0);
-    });
-    const timer = setInterval(() => {
-      const running = team.work.getSnapshot().rooms?.[sessionId]?.length;
-      if (!document.hidden && (running || Date.now() - lastRead >= 14e3)) void load();
-    }, 2e3);
-    return () => {
-      stopped = true;
-      abort.abort();
-      clearInterval(timer);
-      clearTimeout(refreshTimer);
-      off();
-      refresh.current = null;
-    };
-  }, [sessionId, team]);
-  (0, import_react63.useLayoutEffect)(() => {
-    if (view.beforeHeight !== null && view.beforeHeight !== void 0) scroll.current.scrollTop += scroll.current.scrollHeight - view.beforeHeight;
-    else if (follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [view]);
-  (0, import_react63.useLayoutEffect)(() => {
+  const scroll = (0, import_react64.useRef)(null);
+  const follow = (0, import_react64.useRef)(true);
+  const { view, error, rounds, refresh } = useGroupChat(sessionId, room2?.sessionId ?? sessionId, scroll, follow);
+  (0, import_react64.useLayoutEffect)(() => {
     if (follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [activityKey]);
-  return /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-chat" }, /* @__PURE__ */ import_react63.default.createElement("div", { ref: scroll, className: "dsb-scroll", "data-conversation-scroll": "", onScroll: () => {
+  return /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-chat" }, /* @__PURE__ */ import_react64.default.createElement("div", { ref: scroll, className: "dsb-scroll", "data-conversation-scroll": "", onScroll: () => {
     const node = scroll.current;
     follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-  } }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, (view.cursor ?? view.searchCursor) !== null && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.(view.cursor ?? view.searchCursor) }, t(view.cursor ? "Load earlier" : "Find earlier messages")), view.items.map((item) => {
-    if (item.kind === "group") return /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply });
+  } }, /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, (view.cursor ?? view.searchCursor) !== null && /* @__PURE__ */ import_react64.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.loadEarlier(view.cursor ?? view.searchCursor) }, t(view.cursor ? "Load earlier" : "Find earlier messages")), view.items.map((item) => {
+    if (item.kind === "group") return /* @__PURE__ */ import_react64.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply });
     if (item.kind === "post") {
       const text5 = stripHeader(contentText(item.content));
       if (!visibleGroupText(text5)) return null;
       const bot = roster.byId[item.botId] ?? { id: item.botId, name: item.name, color: "gray" };
-      return /* @__PURE__ */ import_react63.default.createElement(GroupMessage, { key: item.key, bot, text: text5, room: room2, roster, actions, time: item.time });
+      return /* @__PURE__ */ import_react64.default.createElement(GroupMessage, { key: item.key, bot, text: text5, room: room2, roster, actions, time: item.time });
     }
-    return /* @__PURE__ */ import_react63.default.createElement(ChatRows, { key: item.key, items: [item], sessionId: item.sessionId, roster, actions, useUi: hooks.useUi, clock: true });
-  }), view.progress.filter((id) => !view.items.some((item) => item.callId === id)).map((id) => /* @__PURE__ */ import_react63.default.createElement(GroupReplies, { key: id, sessionId, callId: id, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply })), error && /* @__PURE__ */ import_react63.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react63.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
+    return /* @__PURE__ */ import_react64.default.createElement(ChatRows, { key: item.key, items: [item], sessionId: item.sessionId, roster, actions, useUi: hooks.useUi, clock: true });
+  }), rounds.filter((round) => !view.items.some((item) => item.callId === round.callId)).map((round) => /* @__PURE__ */ import_react64.default.createElement(GroupReplies, { key: round.callId, sessionId, callId: round.callId, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, liveRound: round })), error && /* @__PURE__ */ import_react64.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.retry() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react64.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
     const bot = roster.byId[entry.id];
     const label3 = entry.state === "ask" ? t("Waiting for your approval") : workPhrase(entry.doing);
-    return /* @__PURE__ */ import_react63.default.createElement("div", { key: entry.id, className: "bt-typing", "data-running-bot": entry.id, "data-resource-wait": entry.doing.resourceWait ? "" : void 0, role: "status" }, /* @__PURE__ */ import_react63.default.createElement(BotMark, { bot, size: 22, state: entry.state === "ask" ? "alert" : workState(entry.doing) }), /* @__PURE__ */ import_react63.default.createElement("span", { className: "bt-typing-text" }, /* @__PURE__ */ import_react63.default.createElement("span", { className: "bt-typing-label", title: entry.doing.resourceWait ? label3 : void 0 }, /* @__PURE__ */ import_react63.default.createElement(Shimmer, null, bot.name, " · ", label3, entry.doing.resourceWait ? "" : "…")), /* @__PURE__ */ import_react63.default.createElement(Elapsed, { at: entry.doing.since, className: "bt-typing-time" })));
-  }))))), /* @__PURE__ */ import_react63.default.createElement("div", { className: "dsb-composer-root" }, /* @__PURE__ */ import_react63.default.createElement(Composer, { sessionId, placeholder: t("Message {name}", { name: room2?.name ?? "" }), onSend: async (text5, images, id) => {
-    await actions.send(sessionId, text5, images, id);
-    await refresh.current?.();
-  }, actions, useUi: hooks.useUi, useRoster: hooks.useRoster })));
+    return /* @__PURE__ */ import_react64.default.createElement("div", { key: entry.id, className: "bt-typing", "data-running-bot": entry.id, "data-resource-wait": entry.doing.resourceWait ? "" : void 0, role: "status" }, /* @__PURE__ */ import_react64.default.createElement(BotMark, { bot, size: 22, state: entry.state === "ask" ? "alert" : workState(entry.doing) }), /* @__PURE__ */ import_react64.default.createElement("span", { className: "bt-typing-text" }, /* @__PURE__ */ import_react64.default.createElement("span", { className: "bt-typing-label", title: entry.doing.resourceWait ? label3 : void 0 }, /* @__PURE__ */ import_react64.default.createElement(Shimmer, null, bot.name, " · ", label3, entry.doing.resourceWait ? "" : "…")), /* @__PURE__ */ import_react64.default.createElement(Elapsed, { at: entry.doing.since, className: "bt-typing-time" })));
+  }))))), /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-composer-root" }, /* @__PURE__ */ import_react64.default.createElement(Composer, { sessionId, placeholder: t("Message {name}", { name: room2?.name ?? "" }), onSend: (text5, images, id) => actions.send(sessionId, text5, images, id), actions, useUi: hooks.useUi, useRoster: hooks.useRoster })));
 }
 
 // src/client/mek/native-question.jsx
-var import_react64 = __toESM(require("react"), 1);
+var import_react65 = __toESM(require("react"), 1);
 var noCard = { subscribe: () => () => {
 }, getSnapshot: () => null };
 function NativeQuestionCard({ pending }) {
-  const snapshot = (0, import_react64.useSyncExternalStore)(pending.subscribe ?? noCard.subscribe, pending.getSnapshot ?? noCard.getSnapshot);
+  const snapshot = (0, import_react65.useSyncExternalStore)(pending.subscribe ?? noCard.subscribe, pending.getSnapshot ?? noCard.getSnapshot);
   if (snapshot?.closed) return null;
-  if (Array.isArray(pending.review)) return pending.questions.map((question) => /* @__PURE__ */ import_react64.default.createElement(SettledQuestion, { key: question.id, question, answer: pending.review.find((answer) => answer.id === question.id) ?? { selected: [] } }));
-  return /* @__PURE__ */ import_react64.default.createElement(QuestionCard, { matched: pending });
+  if (Array.isArray(pending.review)) return pending.questions.map((question) => /* @__PURE__ */ import_react65.default.createElement(SettledQuestion, { key: question.id, question, answer: pending.review.find((answer) => answer.id === question.id) ?? { selected: [] } }));
+  return /* @__PURE__ */ import_react65.default.createElement(QuestionCard, { matched: pending });
 }
 function NativeQuestion({ useSessionStatus, sessionId }) {
   const pending = useSessionStatus((statuses) => statuses.get(sessionId)?.pendingInteraction);
   if (!pending || !["question", "plan-review"].includes(pending.kind) || !Array.isArray(pending.questions)) return null;
-  return /* @__PURE__ */ import_react64.default.createElement(NativeQuestionCard, { key: `${sessionId}:${pending.key}`, pending });
+  return /* @__PURE__ */ import_react65.default.createElement(NativeQuestionCard, { key: `${sessionId}:${pending.key}`, pending });
 }
 
 // src/client/mek/permissions.jsx
-var import_react65 = __toESM(require("react"), 1);
+var import_react66 = __toESM(require("react"), 1);
 function PermissionValue({ source }) {
-  const value = (0, import_react65.useSyncExternalStore)(source.subscribe, source.getSnapshot);
-  return /* @__PURE__ */ import_react65.default.createElement("span", { className: "mek-session-permission-value" }, value?.currentValue ? presetName(value.currentValue) : t("Unavailable"));
+  const value = (0, import_react66.useSyncExternalStore)(source.subscribe, source.getSnapshot);
+  return /* @__PURE__ */ import_react66.default.createElement("span", { className: "mek-session-permission-value" }, value?.currentValue ? presetName(value.currentValue) : t("Unavailable"));
 }
 function SessionPermissions({ ctx, sessionId }) {
-  const [attempt, setAttempt] = (0, import_react65.useState)(0);
-  const [state, setState] = (0, import_react65.useState)(null);
-  (0, import_react65.useEffect)(() => {
+  const [attempt, setAttempt] = (0, import_react66.useState)(0);
+  const [state, setState] = (0, import_react66.useState)(null);
+  (0, import_react66.useEffect)(() => {
     let active = true;
     let reference;
     setState(null);
@@ -23029,12 +23129,12 @@ function SessionPermissions({ ctx, sessionId }) {
       reference?.release();
     };
   }, [ctx, sessionId, attempt]);
-  if (state?.error) return /* @__PURE__ */ import_react65.default.createElement("div", { role: "alert", className: "bt-note" }, t("Could not load session permissions"), " ", /* @__PURE__ */ import_react65.default.createElement("button", { type: "button", className: "bt-soft-sm", onClick: () => setAttempt((value) => value + 1) }, t("Retry")));
+  if (state?.error) return /* @__PURE__ */ import_react66.default.createElement("div", { role: "alert", className: "bt-note" }, t("Could not load session permissions"), " ", /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", className: "bt-soft-sm", onClick: () => setAttempt((value) => value + 1) }, t("Retry")));
   const open = () => {
     ctx.uiWorkspace.openSession(sessionId);
     ctx.layout.selectPanel(null);
   };
-  return /* @__PURE__ */ import_react65.default.createElement("div", { className: "mek-session-permissions" }, state?.source ? /* @__PURE__ */ import_react65.default.createElement(PermissionValue, { source: state.source }) : /* @__PURE__ */ import_react65.default.createElement("span", { className: "bt-note", role: "status" }, t("Loading session permissions…")), /* @__PURE__ */ import_react65.default.createElement("button", { type: "button", className: "mek-session-permission-open", disabled: !state?.source, onClick: open }, t("Set in DSH"), " ", /* @__PURE__ */ import_react65.default.createElement("span", { "aria-hidden": "true" }, "↗")));
+  return /* @__PURE__ */ import_react66.default.createElement("div", { className: "mek-session-permissions" }, state?.source ? /* @__PURE__ */ import_react66.default.createElement(PermissionValue, { source: state.source }) : /* @__PURE__ */ import_react66.default.createElement("span", { className: "bt-note", role: "status" }, t("Loading session permissions…")), /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", className: "mek-session-permission-open", disabled: !state?.source, onClick: open }, t("Set in DSH"), " ", /* @__PURE__ */ import_react66.default.createElement("span", { "aria-hidden": "true" }, "↗")));
 }
 var PERMISSION_CSS = `.mek-session-permissions{min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.mek-session-permission-value{font-size:13px}.mek-session-permission-open{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 10px;border:1px solid var(--bt-line);border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer}.mek-session-permission-open:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}.mek-session-permission-open:disabled{opacity:.5;cursor:default}.mek-session-permission-open:focus-visible,.mek-permission-defaults summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-permission-defaults{margin-top:12px}.mek-permission-defaults>summary{cursor:pointer;color:var(--bt-ink-2);font-size:12px}.mek-permission-defaults .bt-note{margin:8px 0}`;
 
@@ -23047,28 +23147,28 @@ function taskProgress(task, children) {
 }
 
 // src/client/mek/todos.jsx
-var import_react66 = __toESM(require("react"), 1);
+var import_react67 = __toESM(require("react"), 1);
 var text = (en, zh) => language().startsWith("zh") ? zh : en;
 var ended2 = (task) => ["completed", "cancelled"].includes(task.status);
 var label2 = (task) => ({ pending: text("To do", "待办"), waiting: text("Waiting for predecessors", "等待前置"), paused: text("Paused", "已暂停") })[task.status] ?? taskStatus(task.status);
 function StageProgress({ task, children, roster }) {
   const progress = taskProgress(task, children);
   const phases = { paused: text("Paused", "已暂停"), cancelled: text("Cancelled", "已取消"), completed: text("Accepted", "已验收"), blocked: text("Needs attention", "需要处理"), review: text("Checking results", "检查成员回报"), running: text("Members working", "成员执行中"), "final-review": text("Final acceptance", "等待整体验收"), waiting: text("Waiting for prerequisites or dispatch", "等待前置或安排") };
-  return /* @__PURE__ */ import_react66.default.createElement("section", { className: "mek-stage-progress", "aria-label": text("Task stages", "任务阶段") }, /* @__PURE__ */ import_react66.default.createElement("div", { role: "status" }, /* @__PURE__ */ import_react66.default.createElement("span", null, phases[progress.phase]), /* @__PURE__ */ import_react66.default.createElement("span", null, progress.accepted, "/", progress.total, " ", text("accepted", "已验收"))), /* @__PURE__ */ import_react66.default.createElement("div", { className: "mek-stage-track", role: "progressbar", "aria-label": text("Accepted stages", "已验收阶段"), "aria-valuemin": 0, "aria-valuemax": progress.total, "aria-valuenow": progress.accepted }, /* @__PURE__ */ import_react66.default.createElement("span", { style: { width: `${100 * progress.accepted / progress.total}%` } })), /* @__PURE__ */ import_react66.default.createElement("ol", null, children.map((item, index) => /* @__PURE__ */ import_react66.default.createElement("li", { key: item.id, "data-state": item.status, title: `${item.title} · ${label2(item)}` }, /* @__PURE__ */ import_react66.default.createElement("span", { "aria-hidden": "true" }, item.status === "completed" ? "✓" : index + 1), /* @__PURE__ */ import_react66.default.createElement("span", null, item.title, /* @__PURE__ */ import_react66.default.createElement("small", null, item.worker ? `${roster.byId[item.worker]?.name ?? text("Member unavailable", "成员不可用")} · ` : "", label2(item)))))));
+  return /* @__PURE__ */ import_react67.default.createElement("section", { className: "mek-stage-progress", "aria-label": text("Task stages", "任务阶段") }, /* @__PURE__ */ import_react67.default.createElement("div", { role: "status" }, /* @__PURE__ */ import_react67.default.createElement("span", null, phases[progress.phase]), /* @__PURE__ */ import_react67.default.createElement("span", null, progress.accepted, "/", progress.total, " ", text("accepted", "已验收"))), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-stage-track", role: "progressbar", "aria-label": text("Accepted stages", "已验收阶段"), "aria-valuemin": 0, "aria-valuemax": progress.total, "aria-valuenow": progress.accepted }, /* @__PURE__ */ import_react67.default.createElement("span", { style: { width: `${100 * progress.accepted / progress.total}%` } })), /* @__PURE__ */ import_react67.default.createElement("ol", null, children.map((item, index) => /* @__PURE__ */ import_react67.default.createElement("li", { key: item.id, "data-state": item.status, title: `${item.title} · ${label2(item)}` }, /* @__PURE__ */ import_react67.default.createElement("span", { "aria-hidden": "true" }, item.status === "completed" ? "✓" : index + 1), /* @__PURE__ */ import_react67.default.createElement("span", null, item.title, /* @__PURE__ */ import_react67.default.createElement("small", null, item.worker ? `${roster.byId[item.worker]?.name ?? text("Member unavailable", "成员不可用")} · ` : "", label2(item)))))));
 }
 function TodoCard({ task, tasks, roster, busy, operation, child = false }) {
-  const [review, setReview] = import_react66.default.useState(null);
+  const [review, setReview] = import_react67.default.useState(null);
   const children = tasks.filter((item) => item.parentId === task.id).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   const attention = !ended2(task) && children.find((item) => ["blocked", "failed", "unknown", "needs_report", "review"].includes(item.status));
   const finalReview = !task.paused && task.startRequested && children.length > 0 && children.every((item) => item.status === "completed");
   const action = task.status === "needs_report" && task.assignment?.resultAt && task.assignment.result?.trim() ? "report" : task.status === "review" || finalReview ? "accept" : ["blocked", "failed"].includes(task.status) && ["blocked", "failed", "completed"].includes(task.assignment?.status) ? "retry" : void 0;
-  return /* @__PURE__ */ import_react66.default.createElement("details", { className: `mek-todo${child ? " mek-todo-child" : ""}`, "data-todo-id": task.id, "data-task-state": task.status }, /* @__PURE__ */ import_react66.default.createElement("summary", null, /* @__PURE__ */ import_react66.default.createElement("span", { className: "mek-todo-title" }, task.title), /* @__PURE__ */ import_react66.default.createElement("span", null, label2(attention ?? (finalReview && !ended2(task) ? { status: "review" } : task)))), /* @__PURE__ */ import_react66.default.createElement("div", { className: "mek-todo-content" }, children.length > 0 && /* @__PURE__ */ import_react66.default.createElement(StageProgress, { task, children, roster }), task.criteria?.length > 0 && /* @__PURE__ */ import_react66.default.createElement("details", { className: "mek-task-criteria" }, /* @__PURE__ */ import_react66.default.createElement("summary", null, text("Goal and acceptance", "目标与验收")), /* @__PURE__ */ import_react66.default.createElement("p", null, task.instruction), /* @__PURE__ */ import_react66.default.createElement("ul", null, task.criteria.map((criterion, index) => /* @__PURE__ */ import_react66.default.createElement("li", { key: index }, criterion)))), task.parentId && /* @__PURE__ */ import_react66.default.createElement("small", null, text("Assigned from a group task", "来自群任务的安排")), task.worker && /* @__PURE__ */ import_react66.default.createElement("small", null, roster.byId[task.worker]?.name ?? text("Member unavailable", "成员不可用")), task.reason && /* @__PURE__ */ import_react66.default.createElement("p", { role: "status" }, task.reason), task.predecessors?.length > 0 && /* @__PURE__ */ import_react66.default.createElement("p", null, text("After: ", "前置："), task.predecessors.map((item) => `${item.title} · ${label2(item)}`).join(" / ")), task.instruction !== task.title && /* @__PURE__ */ import_react66.default.createElement("p", null, task.instruction), task.assignment?.report && /* @__PURE__ */ import_react66.default.createElement("p", null, /* @__PURE__ */ import_react66.default.createElement("strong", null, text("Member report", "成员回报")), /* @__PURE__ */ import_react66.default.createElement("br", null), task.assignment.report.summary, /* @__PURE__ */ import_react66.default.createElement("br", null), task.assignment.report.evidence), !task.assignment?.report && task.assignment?.result && /* @__PURE__ */ import_react66.default.createElement("p", null, task.assignment.result), task.acceptance && /* @__PURE__ */ import_react66.default.createElement("p", null, /* @__PURE__ */ import_react66.default.createElement("strong", null, text("Accepted with evidence", "已检查并验收")), /* @__PURE__ */ import_react66.default.createElement("br", null), task.acceptance.summary, /* @__PURE__ */ import_react66.default.createElement("br", null), task.acceptance.evidence), children.map((item) => /* @__PURE__ */ import_react66.default.createElement(TodoCard, { key: item.id, task: item, tasks, roster, busy, operation, child: true })), review && !ended2(task) && /* @__PURE__ */ import_react66.default.createElement(TaskReviewForm, { action: review.action, initialSummary: review.action === "report" ? review.task.assignment.result : "", criteria: review.action === "accept" ? review.task.criteria : void 0, submit: (values) => operation(review.task, review.action, values, true), close: () => setReview(null) }), !ended2(task) && /* @__PURE__ */ import_react66.default.createElement("div", { className: "mek-todo-actions" }, action && !review && /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", disabled: busy, onClick: () => setReview({ action, task }) }, reviewLabel(action)), !task.startRequested && /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "start") }, text("Start", "开始")), task.startRequested && /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, task.paused ? "resume" : "pause") }, task.paused ? text("Resume", "继续") : text("Pause", "暂停")), !child && /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "cancel") }, text("Cancel", "取消")))));
+  return /* @__PURE__ */ import_react67.default.createElement("details", { className: `mek-todo${child ? " mek-todo-child" : ""}`, "data-todo-id": task.id, "data-task-state": task.status }, /* @__PURE__ */ import_react67.default.createElement("summary", null, /* @__PURE__ */ import_react67.default.createElement("span", { className: "mek-todo-title" }, task.title), /* @__PURE__ */ import_react67.default.createElement("span", null, label2(attention ?? (finalReview && !ended2(task) ? { status: "review" } : task)))), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-content" }, children.length > 0 && /* @__PURE__ */ import_react67.default.createElement(StageProgress, { task, children, roster }), task.criteria?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("details", { className: "mek-task-criteria" }, /* @__PURE__ */ import_react67.default.createElement("summary", null, text("Goal and acceptance", "目标与验收")), /* @__PURE__ */ import_react67.default.createElement("p", null, task.instruction), /* @__PURE__ */ import_react67.default.createElement("ul", null, task.criteria.map((criterion, index) => /* @__PURE__ */ import_react67.default.createElement("li", { key: index }, criterion)))), task.parentId && /* @__PURE__ */ import_react67.default.createElement("small", null, text("Assigned from a group task", "来自群任务的安排")), task.worker && /* @__PURE__ */ import_react67.default.createElement("small", null, roster.byId[task.worker]?.name ?? text("Member unavailable", "成员不可用")), task.reason && /* @__PURE__ */ import_react67.default.createElement("p", { role: "status" }, task.reason), task.predecessors?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("p", null, text("After: ", "前置："), task.predecessors.map((item) => `${item.title} · ${label2(item)}`).join(" / ")), task.instruction !== task.title && /* @__PURE__ */ import_react67.default.createElement("p", null, task.instruction), task.assignment?.report && /* @__PURE__ */ import_react67.default.createElement("p", null, /* @__PURE__ */ import_react67.default.createElement("strong", null, text("Member report", "成员回报")), /* @__PURE__ */ import_react67.default.createElement("br", null), task.assignment.report.summary, /* @__PURE__ */ import_react67.default.createElement("br", null), task.assignment.report.evidence), !task.assignment?.report && task.assignment?.result && /* @__PURE__ */ import_react67.default.createElement("p", null, task.assignment.result), task.acceptance && /* @__PURE__ */ import_react67.default.createElement("p", null, /* @__PURE__ */ import_react67.default.createElement("strong", null, text("Accepted with evidence", "已检查并验收")), /* @__PURE__ */ import_react67.default.createElement("br", null), task.acceptance.summary, /* @__PURE__ */ import_react67.default.createElement("br", null), task.acceptance.evidence), children.map((item) => /* @__PURE__ */ import_react67.default.createElement(TodoCard, { key: item.id, task: item, tasks, roster, busy, operation, child: true })), review && !ended2(task) && /* @__PURE__ */ import_react67.default.createElement(TaskReviewForm, { action: review.action, initialSummary: review.action === "report" ? review.task.assignment.result : "", criteria: review.action === "accept" ? review.task.criteria : void 0, submit: (values) => operation(review.task, review.action, values, true), close: () => setReview(null) }), !ended2(task) && /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-actions" }, action && !review && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => setReview({ action, task }) }, reviewLabel(action)), !task.startRequested && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "start") }, text("Start", "开始")), task.startRequested && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, task.paused ? "resume" : "pause") }, task.paused ? text("Resume", "继续") : text("Pause", "暂停")), !child && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "cancel") }, text("Cancel", "取消")))));
 }
 var TODO_CSS = `.mek-todos{flex:none;font-size:12px;color:var(--bt-ink);padding:0 16px;min-width:0}.mek-todo-toggle{display:flex;justify-content:space-between;width:100%;max-width:900px;margin:auto;padding:6px 0;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer}.mek-todo-toggle span,.mek-todo-hint{color:var(--bt-ink-2)}.mek-todo-list{max-height:38vh;overflow:auto;max-width:900px;margin:auto;padding-bottom:8px}.mek-todo-create{display:flex;gap:6px;margin:6px 0}.mek-todo-create input{flex:1;min-width:0;padding:7px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:inherit;font:inherit}.mek-todos button{font:inherit;color:inherit;cursor:pointer}.mek-todo-create button,.mek-todo-actions button{padding:5px 10px;border:1px solid var(--bt-line);border-radius:8px;background:transparent}.mek-todos button:disabled{opacity:.5;cursor:default}.mek-todos button:focus-visible,.mek-todos summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-todo{border:1px solid var(--bt-line);border-radius:10px;margin:5px 0;min-width:0}.mek-todo summary{display:flex;align-items:flex-start;gap:10px;padding:8px;cursor:pointer}.mek-todo summary>span:last-child{flex:none;color:var(--bt-ink-2)}.mek-todo-title{flex:1;min-width:0;overflow-wrap:anywhere}.mek-todo-content{padding:0 8px 8px;overflow-wrap:anywhere}.mek-todo-content p{white-space:pre-wrap}.mek-todo-content small{display:block;color:var(--bt-ink-2)}.mek-todo-actions{display:flex;flex-wrap:wrap;gap:6px}.mek-todo-child{margin-left:4px}`;
 var TASK_PROGRESS_CSS = `.mek-stage-progress{margin:0 0 12px;min-width:0}.mek-stage-progress>div:first-child{display:flex;justify-content:space-between;gap:8px;color:var(--bt-ink-2)}.mek-stage-progress>div:first-child>span:last-child{flex:none}.mek-stage-track{height:3px;background:var(--bt-hover);border-radius:4px;margin:8px 0}.mek-stage-track>span{display:block;height:100%;border-radius:inherit;background:var(--bt-accent)}.mek-stage-progress ol{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.mek-stage-progress li{display:flex;align-items:flex-start;gap:6px;flex:1 1 110px;min-width:0;max-width:100%}.mek-stage-progress li>span:first-child{flex:none;width:18px;height:18px;border:1px solid var(--bt-line);border-radius:50%;text-align:center;font-variant-numeric:tabular-nums}.mek-stage-progress li[data-state=completed]>span:first-child{color:var(--bt-accent);border-color:currentColor}.mek-stage-progress li>span:last-child{min-width:0;overflow-wrap:anywhere}.mek-stage-progress small{font-size:11px}.mek-task-criteria{margin-bottom:10px}.mek-task-criteria>summary{font-size:12px;padding:4px 0;color:var(--bt-ink-2)}`;
 
 // src/client/mek/todo-schedules.jsx
-var import_react67 = __toESM(require("react"), 1);
+var import_react68 = __toESM(require("react"), 1);
 var text2 = (en, zh) => language().startsWith("zh") ? zh : en;
 function scheduleSummary(rule) {
   const when4 = rule.when ?? {};
@@ -23078,11 +23178,11 @@ function scheduleSummary(rule) {
   return `${time} · ${action} · ${text2("Beijing time", "北京时间")}`;
 }
 function ScheduleCard({ rule, busy, mutate }) {
-  return /* @__PURE__ */ import_react67.default.createElement("details", { className: "mek-todo mek-schedule-card", "data-rule-id": rule.id }, /* @__PURE__ */ import_react67.default.createElement("summary", null, /* @__PURE__ */ import_react67.default.createElement("span", { className: "mek-todo-title" }, rule.title, /* @__PURE__ */ import_react67.default.createElement("small", null, scheduleSummary(rule))), /* @__PURE__ */ import_react67.default.createElement("span", null, rule.state === "unknown" ? text2("Needs checking", "待核对") : rule.state === "ended" ? text2("Ended", "已结束") : rule.state === "cancelled" ? text2("Cancelled", "已取消") : rule.enabled ? text2("Planned", "计划中") : text2("Paused", "已暂停"))), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-content" }, rule.nextAt && /* @__PURE__ */ import_react67.default.createElement("p", null, text2("Next: ", "下次："), new Date(rule.nextAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" })), rule.error && /* @__PURE__ */ import_react67.default.createElement("p", { role: "alert" }, rule.error), rule.instances?.slice(-3).map((instance) => /* @__PURE__ */ import_react67.default.createElement("small", { key: instance.id }, new Date(instance.scheduledAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" }), " · ", instance.reason ?? instance.status, instance.notification === "unknown" ? text2(" · delivery needs checking", " · 送达待核对") : "")), !["ended", "cancelled"].includes(rule.state) && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => void mutate(`mek-todo-schedule-${rule.enabled ? "pause" : "resume"}`, { id: rule.id, revision: rule.revision ?? 1, expectedUpdatedAt: rule.bindings?.[0]?.updatedAt ?? null }) }, rule.enabled ? text2("Pause plan", "暂停计划") : text2("Resume plan", "恢复计划"))));
+  return /* @__PURE__ */ import_react68.default.createElement("details", { className: "mek-todo mek-schedule-card", "data-rule-id": rule.id }, /* @__PURE__ */ import_react68.default.createElement("summary", null, /* @__PURE__ */ import_react68.default.createElement("span", { className: "mek-todo-title" }, rule.title, /* @__PURE__ */ import_react68.default.createElement("small", null, scheduleSummary(rule))), /* @__PURE__ */ import_react68.default.createElement("span", null, rule.state === "unknown" ? text2("Needs checking", "待核对") : rule.state === "ended" ? text2("Ended", "已结束") : rule.state === "cancelled" ? text2("Cancelled", "已取消") : rule.enabled ? text2("Planned", "计划中") : text2("Paused", "已暂停"))), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-content" }, rule.nextAt && /* @__PURE__ */ import_react68.default.createElement("p", null, text2("Next: ", "下次："), new Date(rule.nextAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" })), rule.error && /* @__PURE__ */ import_react68.default.createElement("p", { role: "alert" }, rule.error), rule.instances?.slice(-3).map((instance) => /* @__PURE__ */ import_react68.default.createElement("small", { key: instance.id }, new Date(instance.scheduledAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" }), " · ", instance.reason ?? instance.status, instance.notification === "unknown" ? text2(" · delivery needs checking", " · 送达待核对") : "")), !["ended", "cancelled"].includes(rule.state) && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => void mutate(`mek-todo-schedule-${rule.enabled ? "pause" : "resume"}`, { id: rule.id, revision: rule.revision ?? 1, expectedUpdatedAt: rule.bindings?.[0]?.updatedAt ?? null }) }, rule.enabled ? text2("Pause plan", "暂停计划") : text2("Resume plan", "恢复计划"))));
 }
 function PlanForm({ target, available, busy, save, close }) {
-  const [title, setTitle] = (0, import_react67.useState)(""), [kind, setKind] = (0, import_react67.useState)("manual"), [time, setTime] = (0, import_react67.useState)("09:00"), [date, setDate] = (0, import_react67.useState)(""), [action, setAction] = (0, import_react67.useState)("reminder");
-  const request = (0, import_react67.useRef)(null), submitting = (0, import_react67.useRef)(false);
+  const [title, setTitle] = (0, import_react68.useState)(""), [kind, setKind] = (0, import_react68.useState)("manual"), [time, setTime] = (0, import_react68.useState)("09:00"), [date, setDate] = (0, import_react68.useState)(""), [action, setAction] = (0, import_react68.useState)("reminder");
+  const request = (0, import_react68.useRef)(null), submitting = (0, import_react68.useRef)(false);
   const field = (setter) => (event) => {
     setter(event.target.value);
     request.current = null;
@@ -23100,17 +23200,17 @@ function PlanForm({ target, available, busy, save, close }) {
       submitting.current = false;
     }
   };
-  return /* @__PURE__ */ import_react67.default.createElement("form", { className: "mek-plan-form", onSubmit: submit }, /* @__PURE__ */ import_react67.default.createElement("label", null, text2("What needs doing?", "要做什么"), /* @__PURE__ */ import_react67.default.createElement("input", { autoFocus: true, required: true, maxLength: 120, "aria-label": text2("New to-do", "新增待办"), placeholder: text2("Describe one thing to do", "用一句话描述事项"), value: title, onChange: field(setTitle) })), /* @__PURE__ */ import_react67.default.createElement("label", null, text2("When", "何时处理"), /* @__PURE__ */ import_react67.default.createElement("select", { "aria-label": text2("When", "何时处理"), value: kind, onChange: field(setKind) }, /* @__PURE__ */ import_react67.default.createElement("option", { value: "manual" }, text2("Start when ready", "稍后手动开始")), /* @__PURE__ */ import_react67.default.createElement("option", { value: "at", disabled: !available }, text2("At a set time", "指定时间")), /* @__PURE__ */ import_react67.default.createElement("option", { value: "daily", disabled: !available }, text2("Daily", "每天")), /* @__PURE__ */ import_react67.default.createElement("option", { value: "weekdays", disabled: !available }, text2("Weekdays", "工作日")))), kind !== "manual" && /* @__PURE__ */ import_react67.default.createElement(import_react67.default.Fragment, null, /* @__PURE__ */ import_react67.default.createElement("label", null, text2("Beijing time", "北京时间"), kind === "at" ? /* @__PURE__ */ import_react67.default.createElement("input", { required: true, type: "datetime-local", "aria-label": text2("Beijing date and time", "北京时间"), value: date, onChange: field(setDate) }) : /* @__PURE__ */ import_react67.default.createElement("input", { required: true, type: "time", "aria-label": text2("Beijing time", "北京时间"), value: time, onChange: field(setTime) })), /* @__PURE__ */ import_react67.default.createElement("label", null, text2("At that time", "到时做什么"), /* @__PURE__ */ import_react67.default.createElement("select", { "aria-label": text2("At that time", "到时做什么"), value: action, onChange: field(setAction) }, /* @__PURE__ */ import_react67.default.createElement("option", { value: "reminder" }, text2("Remind me", "提醒我")), /* @__PURE__ */ import_react67.default.createElement("option", { value: "todo" }, text2("Create the next to-do", "生成本期待办")), /* @__PURE__ */ import_react67.default.createElement("option", { value: "execute" }, text2("Arrange execution", "自动安排执行"))))), !available && /* @__PURE__ */ import_react67.default.createElement("small", null, text2("Timed plans are unavailable on this host.", "当前宿主不支持按时触发。")), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-plan-actions" }, /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: close }, text2("Cancel", "取消")), /* @__PURE__ */ import_react67.default.createElement("button", { type: "submit", disabled: busy || !title.trim() }, text2("Save to-do", "保存待办"))));
+  return /* @__PURE__ */ import_react68.default.createElement("form", { className: "mek-plan-form", onSubmit: submit }, /* @__PURE__ */ import_react68.default.createElement("label", null, text2("What needs doing?", "要做什么"), /* @__PURE__ */ import_react68.default.createElement("input", { autoFocus: true, required: true, maxLength: 120, "aria-label": text2("New to-do", "新增待办"), placeholder: text2("Describe one thing to do", "用一句话描述事项"), value: title, onChange: field(setTitle) })), /* @__PURE__ */ import_react68.default.createElement("label", null, text2("When", "何时处理"), /* @__PURE__ */ import_react68.default.createElement("select", { "aria-label": text2("When", "何时处理"), value: kind, onChange: field(setKind) }, /* @__PURE__ */ import_react68.default.createElement("option", { value: "manual" }, text2("Start when ready", "稍后手动开始")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "at", disabled: !available }, text2("At a set time", "指定时间")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "daily", disabled: !available }, text2("Daily", "每天")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "weekdays", disabled: !available }, text2("Weekdays", "工作日")))), kind !== "manual" && /* @__PURE__ */ import_react68.default.createElement(import_react68.default.Fragment, null, /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Beijing time", "北京时间"), kind === "at" ? /* @__PURE__ */ import_react68.default.createElement("input", { required: true, type: "datetime-local", "aria-label": text2("Beijing date and time", "北京时间"), value: date, onChange: field(setDate) }) : /* @__PURE__ */ import_react68.default.createElement("input", { required: true, type: "time", "aria-label": text2("Beijing time", "北京时间"), value: time, onChange: field(setTime) })), /* @__PURE__ */ import_react68.default.createElement("label", null, text2("At that time", "到时做什么"), /* @__PURE__ */ import_react68.default.createElement("select", { "aria-label": text2("At that time", "到时做什么"), value: action, onChange: field(setAction) }, /* @__PURE__ */ import_react68.default.createElement("option", { value: "reminder" }, text2("Remind me", "提醒我")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "todo" }, text2("Create the next to-do", "生成本期待办")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "execute" }, text2("Arrange execution", "自动安排执行"))))), !available && /* @__PURE__ */ import_react68.default.createElement("small", null, text2("Timed plans are unavailable on this host.", "当前宿主不支持按时触发。")), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-actions" }, /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: close }, text2("Cancel", "取消")), /* @__PURE__ */ import_react68.default.createElement("button", { type: "submit", disabled: busy || !title.trim() }, text2("Save to-do", "保存待办"))));
 }
 var TODO_SCHEDULE_CSS = `.mek-plan-form{display:flex;flex-direction:column;gap:12px;margin:12px 0 16px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card)}.mek-plan-form label{display:flex;flex-direction:column;gap:6px;color:var(--bt-ink-2);font-size:12px}.mek-plan-form input,.mek-plan-form select{box-sizing:border-box;width:100%;min-width:0;padding:8px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-main);color:var(--bt-ink);font:inherit}.mek-plan-actions{display:flex;justify-content:flex-end;gap:8px}.mek-plan-actions button,.mek-schedule-card button{padding:6px 10px;border:1px solid var(--bt-line);border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer}.mek-schedule-card small{display:block;margin-top:4px;color:var(--bt-ink-2);font-size:11px;line-height:16px;overflow-wrap:anywhere}`;
 
 // src/client/mek/task-panel.jsx
-var import_react68 = __toESM(require("react"), 1);
+var import_react69 = __toESM(require("react"), 1);
 var text3 = (en, zh) => language().startsWith("zh") ? zh : en;
 function SeenEntry({ entry, inbox, children }) {
-  const ref = (0, import_react68.useRef)(null);
+  const ref = (0, import_react69.useRef)(null);
   const fingerprint = taskFingerprint(entry);
-  (0, import_react68.useEffect)(() => {
+  (0, import_react69.useEffect)(() => {
     const node = ref.current;
     if (!node || !inbox || typeof IntersectionObserver !== "function") return;
     let visible = false;
@@ -23128,17 +23228,17 @@ function SeenEntry({ entry, inbox, children }) {
       document.removeEventListener("visibilitychange", read2);
     };
   }, [entry.key, fingerprint, inbox]);
-  return /* @__PURE__ */ import_react68.default.createElement("div", { ref, className: "mek-inbox-entry", "data-inbox-key": entry.key, "data-unread": inbox?.unread(entry) || void 0 }, children);
+  return /* @__PURE__ */ import_react69.default.createElement("div", { ref, className: "mek-inbox-entry", "data-inbox-key": entry.key, "data-unread": inbox?.unread(entry) || void 0 }, children);
 }
 function ConversationTaskPanel({ team, ctx, sessionId, bucket = "tasks", includeGroupPlans = false }) {
   const roster = team.hooks.useRoster((value) => value);
   const inbox = team.taskInbox;
-  (0, import_react68.useSyncExternalStore)(inbox.subscribe, inbox.getSnapshot);
-  const [creating, setCreating] = (0, import_react68.useState)(false), [busy, setBusy] = (0, import_react68.useState)(false), [error, setError] = (0, import_react68.useState)(""), [limit, setLimit] = (0, import_react68.useState)(8);
-  const [endedOpen, setEndedOpen] = (0, import_react68.useState)(false);
-  const [attentionLimit, setAttentionLimit] = (0, import_react68.useState)(8);
-  const [plansLimit, setPlansLimit] = (0, import_react68.useState)(8);
-  const sending = (0, import_react68.useRef)(false);
+  (0, import_react69.useSyncExternalStore)(inbox.subscribe, inbox.getSnapshot);
+  const [creating, setCreating] = (0, import_react69.useState)(false), [busy, setBusy] = (0, import_react69.useState)(false), [error, setError] = (0, import_react69.useState)(""), [limit, setLimit] = (0, import_react69.useState)(8);
+  const [endedOpen, setEndedOpen] = (0, import_react69.useState)(false);
+  const [attentionLimit, setAttentionLimit] = (0, import_react69.useState)(8);
+  const [plansLimit, setPlansLimit] = (0, import_react69.useState)(8);
+  const sending = (0, import_react69.useRef)(false);
   const view = conversationTasks(roster, sessionId);
   const entries2 = bucket === "todos" ? view.plans : view.tasks;
   const active = entries2.filter((entry) => !isEnded(entry.record)), ended3 = entries2.filter((entry) => isEnded(entry.record));
@@ -23179,11 +23279,11 @@ ${check.evidence}`)].filter(Boolean).join("\n\n");
     const result = await mutate(`mek-todo-${action === "retry" ? "revise" : action}`, { ...values, ...evidence ? { evidence } : {}, id: task.id, revision: task.revision }, showInForm);
     if (result && action === "start") team.actions.showDetails(sessionId, "tasks");
   };
-  const render = (entry) => /* @__PURE__ */ import_react68.default.createElement(SeenEntry, { key: entry.key, entry, inbox }, entry.kind === "schedule" ? /* @__PURE__ */ import_react68.default.createElement(ScheduleCard, { rule: entry.record, busy, mutate }) : entry.kind === "legacy" ? /* @__PURE__ */ import_react68.default.createElement(TaskCard, { task: entry.record, roster, team, ctx, compact: true, onChanged: acknowledge }) : /* @__PURE__ */ import_react68.default.createElement(TodoCard, { task: entry.record, tasks: view.todos, roster, busy, operation }));
+  const render = (entry) => /* @__PURE__ */ import_react69.default.createElement(SeenEntry, { key: entry.key, entry, inbox }, entry.kind === "schedule" ? /* @__PURE__ */ import_react69.default.createElement(ScheduleCard, { rule: entry.record, busy, mutate }) : entry.kind === "legacy" ? /* @__PURE__ */ import_react69.default.createElement(TaskCard, { task: entry.record, roster, team, ctx, compact: true, onChanged: acknowledge }) : /* @__PURE__ */ import_react69.default.createElement(TodoCard, { task: entry.record, tasks: view.todos, roster, busy, operation }));
   const running = bucket === "todos" ? active : active.filter((entry) => taskBucket(entry) === "running");
   const attention = bucket === "tasks" ? active.filter((entry) => taskBucket(entry) === "attention") : [];
-  const list = (items, visible, more) => /* @__PURE__ */ import_react68.default.createElement(import_react68.default.Fragment, null, /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-list" }, items.slice(0, visible).map(render)), items.length > visible && /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-task-footer" }, /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", className: "mek-task-more", onClick: () => more((value) => value + 8) }, text3("Show more", "显示更多"), " · ", items.length - visible)));
-  return /* @__PURE__ */ import_react68.default.createElement("section", { className: "mek-task-panel", "data-bucket": bucket, "aria-label": text3(bucket === "todos" ? "To-dos" : "Tasks", bucket === "todos" ? "待办" : "任务") }, /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react68.default.createElement("div", null, /* @__PURE__ */ import_react68.default.createElement("strong", null, text3(bucket === "todos" ? "Planned" : "In progress", bucket === "todos" ? "未来计划" : "执行中")), /* @__PURE__ */ import_react68.default.createElement("span", null, running.length)), bucket === "todos" && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", className: "mek-plan-add", "aria-expanded": creating, onClick: () => setCreating((value) => !value) }, text3("Add", "新增"))), creating && /* @__PURE__ */ import_react68.default.createElement(PlanForm, { target: view.target, available: roster.todoSchedules?.available, busy, save: mutate, close: () => setCreating(false) }), error && /* @__PURE__ */ import_react68.default.createElement("p", { role: "alert" }, error), !running.length && /* @__PURE__ */ import_react68.default.createElement("p", { className: "mek-task-empty" }, text3(bucket === "todos" ? "No future plans yet." : "No tasks in progress.", bucket === "todos" ? "暂无未来计划。" : "暂无执行中的任务。")), list(running, limit, setLimit), bucket === "tasks" && /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-attention-tasks" }, /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react68.default.createElement("div", null, /* @__PURE__ */ import_react68.default.createElement("strong", null, text3("Needs attention", "待处理")), /* @__PURE__ */ import_react68.default.createElement("span", null, attention.length))), list(attention, attentionLimit, setAttentionLimit)), includeGroupPlans && view.plans.length > 0 && /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-attention-tasks" }, /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react68.default.createElement("div", null, /* @__PURE__ */ import_react68.default.createElement("strong", null, text3("Group plans and schedules", "群协作计划与定时")), /* @__PURE__ */ import_react68.default.createElement("span", null, view.plans.length))), list(view.plans, plansLimit, setPlansLimit)), (bucket === "tasks" || ended3.length > 0) && /* @__PURE__ */ import_react68.default.createElement("details", { className: "mek-ended-tasks", onToggle: (event) => setEndedOpen(event.currentTarget.open) }, /* @__PURE__ */ import_react68.default.createElement("summary", null, text3("Ended", "已结束"), " · ", ended3.length), /* @__PURE__ */ import_react68.default.createElement("div", null, endedOpen && ended3.map(render))));
+  const list = (items, visible, more) => /* @__PURE__ */ import_react69.default.createElement(import_react69.default.Fragment, null, /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-plan-list" }, items.slice(0, visible).map(render)), items.length > visible && /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-task-footer" }, /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "mek-task-more", onClick: () => more((value) => value + 8) }, text3("Show more", "显示更多"), " · ", items.length - visible)));
+  return /* @__PURE__ */ import_react69.default.createElement("section", { className: "mek-task-panel", "data-bucket": bucket, "aria-label": text3(bucket === "todos" ? "To-dos" : "Tasks", bucket === "todos" ? "待办" : "任务") }, /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react69.default.createElement("div", null, /* @__PURE__ */ import_react69.default.createElement("strong", null, text3(bucket === "todos" ? "Planned" : "In progress", bucket === "todos" ? "未来计划" : "执行中")), /* @__PURE__ */ import_react69.default.createElement("span", null, running.length)), bucket === "todos" && /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "mek-plan-add", "aria-expanded": creating, onClick: () => setCreating((value) => !value) }, text3("Add", "新增"))), creating && /* @__PURE__ */ import_react69.default.createElement(PlanForm, { target: view.target, available: roster.todoSchedules?.available, busy, save: mutate, close: () => setCreating(false) }), error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, error), !running.length && /* @__PURE__ */ import_react69.default.createElement("p", { className: "mek-task-empty" }, text3(bucket === "todos" ? "No future plans yet." : "No tasks in progress.", bucket === "todos" ? "暂无未来计划。" : "暂无执行中的任务。")), list(running, limit, setLimit), bucket === "tasks" && /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-attention-tasks" }, /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react69.default.createElement("div", null, /* @__PURE__ */ import_react69.default.createElement("strong", null, text3("Needs attention", "待处理")), /* @__PURE__ */ import_react69.default.createElement("span", null, attention.length))), list(attention, attentionLimit, setAttentionLimit)), includeGroupPlans && view.plans.length > 0 && /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-attention-tasks" }, /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-plan-heading" }, /* @__PURE__ */ import_react69.default.createElement("div", null, /* @__PURE__ */ import_react69.default.createElement("strong", null, text3("Group plans and schedules", "群协作计划与定时")), /* @__PURE__ */ import_react69.default.createElement("span", null, view.plans.length))), list(view.plans, plansLimit, setPlansLimit)), (bucket === "tasks" || ended3.length > 0) && /* @__PURE__ */ import_react69.default.createElement("details", { className: "mek-ended-tasks", onToggle: (event) => setEndedOpen(event.currentTarget.open) }, /* @__PURE__ */ import_react69.default.createElement("summary", null, text3("Ended", "已结束"), " · ", ended3.length), /* @__PURE__ */ import_react69.default.createElement("div", null, endedOpen && ended3.map(render))));
 }
 var TASK_REVIEW_CSS = `
 .mek-attention-tasks{margin-top:20px;border-top:1px solid var(--bt-line);padding-top:8px}
@@ -23196,7 +23296,7 @@ var TASK_REVIEW_CSS = `
 var TASK_PANEL_CSS = `.mek-task-drawer{min-width:0}.mek-task-panel{min-width:0;font-size:12px}.mek-plan-heading{display:flex;align-items:center;justify-content:space-between;min-height:32px;margin-bottom:12px}.mek-plan-heading>div{display:flex;align-items:center;gap:8px}.mek-plan-heading strong{font-size:13px;font-weight:500}.mek-plan-heading span{font-variant-numeric:tabular-nums;color:var(--bt-ink-3)}.mek-plan-add{padding:5px 10px;border:1px solid var(--bt-line);border-radius:999px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;cursor:pointer}.mek-plan-list{display:flex;flex-direction:column;gap:8px}.mek-task-panel :is(.mek-todo,.mek-task){min-width:0;max-width:100%;box-sizing:border-box;margin:0;border-radius:12px}.mek-task-panel :is(.mek-todo,.mek-task)>summary{padding:12px;align-items:flex-start;gap:8px}.mek-task-panel .mek-task>summary>.mek-task-title{flex:1 1 0%;min-width:0;white-space:normal;overflow-wrap:anywhere}.mek-task-panel :is(.mek-todo,.mek-task)>summary>span:last-child{flex:none;font-size:11px;color:var(--bt-ink-2);white-space:nowrap}.mek-inbox-entry{position:relative;min-width:0}.mek-inbox-entry[data-unread]::before{content:'';position:absolute;top:18px;left:3px;width:5px;height:5px;border-radius:50%;background:var(--bt-danger,#e02135);z-index:1}.mek-ended-tasks{border-top:1px solid var(--bt-line);margin-top:20px;padding-top:12px;color:var(--bt-ink-2)}.mek-ended-tasks>summary{cursor:pointer}.mek-ended-tasks>div{display:flex;flex-direction:column;gap:8px;padding-top:10px;color:var(--bt-ink)}.mek-task-attention{flex:none;max-height:28vh;overflow:auto;padding:8px 16px 0;font-size:12px}.mek-task-empty{color:var(--bt-ink-3);padding:16px 0}.bt-panel-view>.bt-tabs{flex:none;min-height:28px;flex-wrap:nowrap;margin:8px 16px 0}.bt-panel-view>.bt-drawer-top{flex:none}.bt-drawer-body>.bt-drawer-id{flex:none;padding:4px 0 8px}.bt-tabs .bt-tab{display:inline-flex;align-items:center;gap:5px}.bt-tabs .bt-tab:focus-visible,.mek-task-panel button:focus-visible,.mek-task-panel summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-tab-dot,.mek-nav-unread{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--bt-danger,#e02135)}.mek-team-tools .bt-round{position:relative}.mek-team-tools .mek-tab-dot{position:absolute;top:2px;right:2px}` + TASK_REVIEW_CSS;
 
 // src/client/mek/native-tasks.jsx
-var import_react69 = __toESM(require("react"), 1);
+var import_react70 = __toESM(require("react"), 1);
 var text4 = (en, zh) => language().startsWith("zh") ? zh : en;
 function createNativeTasks(ctx) {
   const availability = createSource(null);
@@ -23264,11 +23364,11 @@ function createNativeTasks(ctx) {
 function EmbeddedTodoPanel({ owner, group, timeline, nativeTimeline, ctx }) {
   const current = currentPart(owner);
   const earlier = (group ? owner.ownParts : owner.parts) ?? [];
-  const [selected, select] = (0, import_react69.useState)("");
+  const [selected, select] = (0, import_react70.useState)("");
   const target = earlier.includes(selected) ? selected : current;
-  const archived = (0, import_react69.useSyncExternalStore)(timeline.subscribeArchives, timeline.getArchives)?.includes(target);
-  const [restoring, setRestoring] = (0, import_react69.useState)(false);
-  const [error, setError] = (0, import_react69.useState)("");
+  const archived = (0, import_react70.useSyncExternalStore)(timeline.subscribeArchives, timeline.getArchives)?.includes(target);
+  const [restoring, setRestoring] = (0, import_react70.useState)(false);
+  const [error, setError] = (0, import_react70.useState)("");
   const restore = async () => {
     setRestoring(true);
     setError("");
@@ -23280,26 +23380,26 @@ function EmbeddedTodoPanel({ owner, group, timeline, nativeTimeline, ctx }) {
       setRestoring(false);
     }
   };
-  return /* @__PURE__ */ import_react69.default.createElement("section", { className: "mek-task-panel", "aria-label": text4("Timeline", "时间线") }, earlier.length > 0 && /* @__PURE__ */ import_react69.default.createElement("label", { className: "mek-native-task-session" }, text4("Conversation part", "会话段"), /* @__PURE__ */ import_react69.default.createElement("select", { value: selected, disabled: restoring, onChange: (event) => {
+  return /* @__PURE__ */ import_react70.default.createElement("section", { className: "mek-task-panel", "aria-label": text4("Timeline", "时间线") }, earlier.length > 0 && /* @__PURE__ */ import_react70.default.createElement("label", { className: "mek-native-task-session" }, text4("Conversation part", "会话段"), /* @__PURE__ */ import_react70.default.createElement("select", { value: selected, disabled: restoring, onChange: (event) => {
     select(event.target.value);
     setError("");
-  } }, /* @__PURE__ */ import_react69.default.createElement("option", { value: "" }, text4("Current part", "当前会话段")), earlier.map((id, index) => /* @__PURE__ */ import_react69.default.createElement("option", { key: id, value: id }, text4("Part", "会话段"), " ", index + 1)))), archived ? /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => void restore() }, text4("Restore conversation part", "恢复会话段")) : /* @__PURE__ */ import_react69.default.createElement(import_react69.default.Fragment, null, group && nativeTimeline && /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-native-task-actions" }, /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "bt-soft", onClick: () => nativeTimeline.openTimeline(target) }, text4("Open Timeline in DSH", "在 DSH 中打开任务树"), " ↗")), /* @__PURE__ */ import_react69.default.createElement(timeline.Panel, { key: target, sessionId: target })), error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, error));
+  } }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, text4("Current part", "当前会话段")), earlier.map((id, index) => /* @__PURE__ */ import_react70.default.createElement("option", { key: id, value: id }, text4("Part", "会话段"), " ", index + 1)))), archived ? /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => void restore() }, text4("Restore conversation part", "恢复会话段")) : /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, group && nativeTimeline && /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-native-task-actions" }, /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft", onClick: () => nativeTimeline.openTimeline(target) }, text4("Open Timeline in DSH", "在 DSH 中打开任务树"), " ↗")), /* @__PURE__ */ import_react70.default.createElement(timeline.Panel, { key: target, sessionId: target })), error && /* @__PURE__ */ import_react70.default.createElement("p", { role: "alert" }, error));
 }
 function NativeTodoPanel({ bot, timeline, ctx }) {
   const current = currentPart(bot);
   const earlier = (bot.parts ?? []).filter((id) => id !== current);
-  const [selected, select] = (0, import_react69.useState)("");
-  const [restoring, setRestoring] = (0, import_react69.useState)(false);
-  const [error, setError] = (0, import_react69.useState)("");
-  const active = (0, import_react69.useRef)(true);
-  (0, import_react69.useEffect)(() => {
+  const [selected, select] = (0, import_react70.useState)("");
+  const [restoring, setRestoring] = (0, import_react70.useState)(false);
+  const [error, setError] = (0, import_react70.useState)("");
+  const active = (0, import_react70.useRef)(true);
+  (0, import_react70.useEffect)(() => {
     active.current = true;
     return () => {
       active.current = false;
     };
   }, []);
   const target = earlier.includes(selected) ? selected : current;
-  const archives = (0, import_react69.useSyncExternalStore)(timeline.subscribeArchives, timeline.getArchives);
+  const archives = (0, import_react70.useSyncExternalStore)(timeline.subscribeArchives, timeline.getArchives);
   const archived = archives?.includes(target);
   const hasAutomation = ctx.slots.entries?.("main").some((entry) => entry.options?.key === "schedules");
   const open = async () => {
@@ -23314,10 +23414,10 @@ function NativeTodoPanel({ bot, timeline, ctx }) {
       if (archived && active.current) setRestoring(false);
     }
   };
-  return /* @__PURE__ */ import_react69.default.createElement("section", { className: "mek-task-panel", "aria-label": text4("To-dos", "待办") }, earlier.length > 0 && /* @__PURE__ */ import_react69.default.createElement("label", { className: "mek-native-task-session" }, text4("Conversation part", "会话段"), /* @__PURE__ */ import_react69.default.createElement("select", { value: target === current ? "" : target, disabled: restoring, onChange: (event) => {
+  return /* @__PURE__ */ import_react70.default.createElement("section", { className: "mek-task-panel", "aria-label": text4("To-dos", "待办") }, earlier.length > 0 && /* @__PURE__ */ import_react70.default.createElement("label", { className: "mek-native-task-session" }, text4("Conversation part", "会话段"), /* @__PURE__ */ import_react70.default.createElement("select", { value: target === current ? "" : target, disabled: restoring, onChange: (event) => {
     select(event.target.value);
     setError("");
-  } }, /* @__PURE__ */ import_react69.default.createElement("option", { value: "" }, text4("Current part", "当前会话段")), earlier.map((id, index) => /* @__PURE__ */ import_react69.default.createElement("option", { key: id, value: id }, text4("Part", "会话段"), " ", index + 1)))), /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-native-task-actions" }, /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => void open() }, archived ? text4("Restore session and open Timeline", "恢复会话并打开任务树") : text4("Open Timeline in DSH", "在 DSH 中打开任务树"), " ↗"), hasAutomation && /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => ctx.layout.selectPanel("schedules") }, text4("Open Automation in DSH", "在 DSH 中打开自动化"), " ↗")), error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, error));
+  } }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, text4("Current part", "当前会话段")), earlier.map((id, index) => /* @__PURE__ */ import_react70.default.createElement("option", { key: id, value: id }, text4("Part", "会话段"), " ", index + 1)))), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-native-task-actions" }, /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => void open() }, archived ? text4("Restore session and open Timeline", "恢复会话并打开任务树") : text4("Open Timeline in DSH", "在 DSH 中打开任务树"), " ↗"), hasAutomation && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft", disabled: restoring, onClick: () => ctx.layout.selectPanel("schedules") }, text4("Open Automation in DSH", "在 DSH 中打开自动化"), " ↗")), error && /* @__PURE__ */ import_react70.default.createElement("p", { role: "alert" }, error));
 }
 var NATIVE_TASK_CSS = ".mek-native-task-session,.mek-native-task-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.mek-native-task-session{margin-bottom:12px}.mek-native-task-session select{min-width:0;max-width:100%;color:inherit;background:var(--bt-surface);border:1px solid var(--bt-line);border-radius:6px;padding:4px 8px}";
 
@@ -23411,7 +23511,7 @@ function createTaskInbox(storage, events = globalThis.window) {
 }
 
 // src/client/mek/wechat-links.jsx
-var import_react70 = __toESM(require("react"), 1);
+var import_react71 = __toESM(require("react"), 1);
 var STATES2 = {
   disabled: "Connection disabled",
   unconfigured: "Connection not configured",
@@ -23429,10 +23529,10 @@ var PLUGIN = {
 var providerName2 = (provider) => provider === "weixin" ? t("WeChat robot") : "WechatPad";
 var groupLabel = (chatId, label3) => `${label3 && label3 !== chatId ? label3 : t("Group name unavailable")} · ${chatId}`;
 function WechatLinks({ target, eligible, editable = true }) {
-  const [view, setView] = (0, import_react70.useState)(null), [error, setError] = (0, import_react70.useState)(""), [busy, setBusy] = (0, import_react70.useState)(false);
-  const [provider, setProvider] = (0, import_react70.useState)("pad"), [choice, setChoice] = (0, import_react70.useState)(""), [manualId, setManualId] = (0, import_react70.useState)("");
-  const generation = (0, import_react70.useRef)(0), saving = (0, import_react70.useRef)(false);
-  const load = (0, import_react70.useCallback)(async (signal) => {
+  const [view, setView] = (0, import_react71.useState)(null), [error, setError] = (0, import_react71.useState)(""), [busy, setBusy] = (0, import_react71.useState)(false);
+  const [provider, setProvider] = (0, import_react71.useState)("pad"), [choice, setChoice] = (0, import_react71.useState)(""), [manualId, setManualId] = (0, import_react71.useState)("");
+  const generation = (0, import_react71.useRef)(0), saving = (0, import_react71.useRef)(false);
+  const load = (0, import_react71.useCallback)(async (signal) => {
     const seq = ++generation.current;
     try {
       const next = await call("mek-wechat-view", { target }, signal);
@@ -23444,7 +23544,7 @@ function WechatLinks({ target, eligible, editable = true }) {
       if (!signal?.aborted && seq === generation.current) setError(failure.message);
     }
   }, [target.kind, target.id]);
-  (0, import_react70.useEffect)(() => {
+  (0, import_react71.useEffect)(() => {
     if (!eligible) return void 0;
     const controller = new AbortController();
     void load(controller.signal);
@@ -23482,14 +23582,14 @@ function WechatLinks({ target, eligible, editable = true }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ import_react70.default.createElement("section", { className: "bt-set-section mek-wechat-links", "aria-label": t("WeChat links") }, /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-head" }, /* @__PURE__ */ import_react70.default.createElement("h3", null, t(target.kind === "room" ? "WeChat group links" : "WeChat private chat links")), eligible && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => void load() }, t("Refresh"))), !eligible ? /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Only Main Bots can link WeChat private chats.")) : /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "Choose a WeChat group for this Bot group." : "Choose a WeChat user for this Main Bot.")), !view && !error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status" }, t("Checking WechatPad…")), PLUGIN[view?.status] && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status" }, t(PLUGIN[view.status])), view?.status === "ready" && /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat connection"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t("WeChat connection"), value: provider, disabled: busy, onChange: (event) => {
+  return /* @__PURE__ */ import_react71.default.createElement("section", { className: "bt-set-section mek-wechat-links", "aria-label": t("WeChat links") }, /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-wechat-head" }, /* @__PURE__ */ import_react71.default.createElement("h3", null, t(target.kind === "room" ? "WeChat group links" : "WeChat private chat links")), eligible && /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => void load() }, t("Refresh"))), !eligible ? /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t("Only Main Bots can link WeChat private chats.")) : /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "Choose a WeChat group for this Bot group." : "Choose a WeChat user for this Main Bot.")), !view && !error && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "status" }, t("Checking WechatPad…")), PLUGIN[view?.status] && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "status" }, t(PLUGIN[view.status])), view?.status === "ready" && /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, /* @__PURE__ */ import_react71.default.createElement("label", null, t("WeChat connection"), /* @__PURE__ */ import_react71.default.createElement("select", { "aria-label": t("WeChat connection"), value: provider, disabled: busy, onChange: (event) => {
     setProvider(event.target.value);
     setChoice("");
     setManualId("");
-  } }, connections.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection2?.state }, t(STATES2[connection2?.state] ?? "Connection disconnected")), connection2?.policy === "disabled" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react70.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react70.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react70.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection2?.state !== "ready" || connection2?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
+  } }, connections.map((row) => /* @__PURE__ */ import_react71.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection2?.state }, t(STATES2[connection2?.state] ?? "Connection disconnected")), connection2?.policy === "disabled" && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react71.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react71.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react71.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react71.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react71.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react71.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react71.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection2?.state !== "ready" || connection2?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
     const label3 = view.chats.find((chat) => chat.provider === row.provider && chat.chatId === row.chatId)?.label;
-    return /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-row", key: JSON.stringify([row.provider, row.chatId]) }, /* @__PURE__ */ import_react70.default.createElement("span", null, providerName2(row.provider), " · ", target.kind === "room" ? groupLabel(row.chatId, label3) : label3 || row.chatId), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable, "aria-label": t("Unlink {id}", { id: row.chatId }), onClick: () => void update({ ...row, remove: true }) }, t("Unlink")));
-  })), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection2?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
+    return /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-wechat-row", key: JSON.stringify([row.provider, row.chatId]) }, /* @__PURE__ */ import_react71.default.createElement("span", null, providerName2(row.provider), " · ", target.kind === "room" ? groupLabel(row.chatId, label3) : label3 || row.chatId), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable, "aria-label": t("Unlink {id}", { id: row.chatId }), onClick: () => void update({ ...row, remove: true }) }, t("Unlink")));
+  })), /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection2?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
 }
 var WECHAT_LINKS_CSS = `
 .mek-wechat-links{min-width:0;display:flex;flex-direction:column;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--bt-line)}
@@ -23501,15 +23601,15 @@ var WECHAT_LINKS_CSS = `
 `;
 
 // src/client/mek/session-queue.jsx
-var import_react71 = __toESM(require("react"), 1);
+var import_react72 = __toESM(require("react"), 1);
 var QUEUE_SHOW_DELAY = 500;
 var humanQueue = (value) => ["next-step", "next-turn"].flatMap((placement) => (value?.[placement] ?? []).filter((item) => item.source?.kind === "user").map((item) => ({ id: item.id, placement, text: (item.content ?? []).filter((part) => part.type === "text").map((part) => part.text).join("\n"), attachments: (item.content ?? []).filter((part) => ["image", "file"].includes(part.type)).length })));
 function QueuePopover({ count, unavailable, children }) {
-  const [open, setOpen] = (0, import_react71.useState)(false);
-  const dock = (0, import_react71.useRef)(null), trigger = (0, import_react71.useRef)(null);
-  const id = (0, import_react71.useId)();
+  const [open, setOpen] = (0, import_react72.useState)(false);
+  const dock = (0, import_react72.useRef)(null), trigger = (0, import_react72.useRef)(null);
+  const id = (0, import_react72.useId)();
   const label3 = unavailable ? t("Message queue unavailable") : t("Queued messages: {count}", { count });
-  (0, import_react71.useEffect)(() => {
+  (0, import_react72.useEffect)(() => {
     if (!open) return void 0;
     const closeOutside = (event) => {
       if (!dock.current?.contains(event.target)) setOpen(false);
@@ -23517,12 +23617,12 @@ function QueuePopover({ count, unavailable, children }) {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [open]);
-  return /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-dock", ref: dock, onKeyDown: (event) => {
+  return /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-queue-dock", ref: dock, onKeyDown: (event) => {
     if (event.key !== "Escape" || !open) return;
     event.stopPropagation();
     setOpen(false);
     trigger.current?.focus();
-  } }, /* @__PURE__ */ import_react71.default.createElement(
+  } }, /* @__PURE__ */ import_react72.default.createElement(
     "button",
     {
       type: "button",
@@ -23534,18 +23634,18 @@ function QueuePopover({ count, unavailable, children }) {
       "aria-controls": open ? id : void 0,
       onClick: () => setOpen((value) => !value)
     },
-    /* @__PURE__ */ import_react71.default.createElement(ClockIcon, { size: 14 }),
-    /* @__PURE__ */ import_react71.default.createElement("span", { "aria-hidden": "true" }, unavailable ? "!" : count > 99 ? "99+" : count)
-  ), open && /* @__PURE__ */ import_react71.default.createElement("section", { className: "mek-session-queue", id, "aria-label": t("Pending messages") }, children));
+    /* @__PURE__ */ import_react72.default.createElement(ClockIcon, { size: 14 }),
+    /* @__PURE__ */ import_react72.default.createElement("span", { "aria-hidden": "true" }, unavailable ? "!" : count > 99 ? "99+" : count)
+  ), open && /* @__PURE__ */ import_react72.default.createElement("section", { className: "mek-session-queue", id, "aria-label": t("Pending messages") }, children));
 }
 function QueueRows({ session, editable }) {
   const source = session.projections.faceOf("inbox");
-  const snapshot = (0, import_react71.useSyncExternalStore)(source.subscribe, source.getSnapshot);
+  const snapshot = (0, import_react72.useSyncExternalStore)(source.subscribe, source.getSnapshot);
   const items = humanQueue(snapshot);
   const hasItems = items.length > 0;
-  const [visible, setVisible] = (0, import_react71.useState)(false);
-  const [busy, setBusy] = (0, import_react71.useState)(null), [error, setError] = (0, import_react71.useState)("");
-  (0, import_react71.useEffect)(() => {
+  const [visible, setVisible] = (0, import_react72.useState)(false);
+  const [busy, setBusy] = (0, import_react72.useState)(null), [error, setError] = (0, import_react72.useState)("");
+  (0, import_react72.useEffect)(() => {
     if (!hasItems) {
       setVisible(false);
       setError("");
@@ -23568,12 +23668,12 @@ function QueueRows({ session, editable }) {
     }
   };
   if (!visible || !hasItems) return null;
-  return /* @__PURE__ */ import_react71.default.createElement(QueuePopover, { count: items.length }, /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-heading" }, t("Pending messages")), items.map((item) => /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-row", key: item.id, "data-queue-id": item.id }, /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-text" }, /* @__PURE__ */ import_react71.default.createElement("span", { className: "bt-note" }, t(item.placement === "next-step" ? "Entering current turn" : "Waiting for next turn")), /* @__PURE__ */ import_react71.default.createElement("p", null, item.text || t("Attachment message"), item.attachments ? ` · ${t("{count} attachments", { count: item.attachments })}` : "")), /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-actions" }, item.placement === "next-turn" && /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "steer") }, t("Send into current turn")), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "remove") }, t("Remove"))))), error && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-error", role: "alert" }, error));
+  return /* @__PURE__ */ import_react72.default.createElement(QueuePopover, { count: items.length }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-queue-heading" }, t("Pending messages")), items.map((item) => /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-queue-row", key: item.id, "data-queue-id": item.id }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-queue-text" }, /* @__PURE__ */ import_react72.default.createElement("span", { className: "bt-note" }, t(item.placement === "next-step" ? "Entering current turn" : "Waiting for next turn")), /* @__PURE__ */ import_react72.default.createElement("p", null, item.text || t("Attachment message"), item.attachments ? ` · ${t("{count} attachments", { count: item.attachments })}` : "")), /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-queue-actions" }, item.placement === "next-turn" && /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "steer") }, t("Send into current turn")), /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "remove") }, t("Remove"))))), error && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-error", role: "alert" }, error));
 }
 function SessionQueue({ ctx, sessionId, editable = true }) {
-  const [state, setState] = (0, import_react71.useState)(null);
-  const [attempt, setAttempt] = (0, import_react71.useState)(0);
-  (0, import_react71.useEffect)(() => {
+  const [state, setState] = (0, import_react72.useState)(null);
+  const [attempt, setAttempt] = (0, import_react72.useState)(0);
+  (0, import_react72.useEffect)(() => {
     let active = true, reference, timer;
     setState(null);
     const failed = (error) => {
@@ -23595,11 +23695,11 @@ function SessionQueue({ ctx, sessionId, editable = true }) {
       reference?.release();
     };
   }, [ctx, sessionId, attempt]);
-  if (state?.unavailable) return /* @__PURE__ */ import_react71.default.createElement(QueuePopover, { unavailable: true }, /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "status", "data-queue-error": state.error?.code ?? state.error?.name }, t("The pending queue is unavailable. Open this session in DSH to check it.")), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
+  if (state?.unavailable) return /* @__PURE__ */ import_react72.default.createElement(QueuePopover, { unavailable: true }, /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note", role: "status", "data-queue-error": state.error?.code ?? state.error?.name }, t("The pending queue is unavailable. Open this session in DSH to check it.")), /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
     setState(null);
     setAttempt(0);
   } }, t("Retry")));
-  return state?.session ? /* @__PURE__ */ import_react71.default.createElement(QueueRows, { session: state.session, editable }) : null;
+  return state?.session ? /* @__PURE__ */ import_react72.default.createElement(QueueRows, { session: state.session, editable }) : null;
 }
 var SESSION_QUEUE_CSS = `
 .mek-queue-dock{display:flex;flex:none}
@@ -23616,10 +23716,10 @@ var SESSION_QUEUE_CSS = `
 `;
 
 // src/client/mek/view.jsx
-var import_react72 = __toESM(require("react"), 1);
+var import_react73 = __toESM(require("react"), 1);
 var STYLES = TASK_PROGRESS_CSS + TURN_ERROR_CSS + SHELL_CSS + CONVERSATION_CSS + SIDEBAR_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS + MODEL_CSS + FOLDER_CSS + AVATAR_LIBRARY_CSS + PROVIDERS_CSS + SECRET_CSS + USAGE_CSS + FEEDBACK_CSS + ABOUT_CSS + MEMBER_CSS + USER_MESSAGE_CSS + BROWSER_CSS + WIDGET_CSS2 + HANDOFF_CSS + SIDE_CSS + chat_default;
 function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }) {
-  const team = (0, import_react72.useMemo)(() => {
+  const team = (0, import_react73.useMemo)(() => {
     const value = createTeam(teamState);
     value.taskInbox = createTaskInbox();
     value.actions.schedules = void 0;
@@ -23627,8 +23727,8 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
     attachAgentActions(value, ctx);
     return value;
   }, [ctx, teamState]);
-  (0, import_react72.useSyncExternalStore)(team.taskInbox.subscribe, team.taskInbox.getSnapshot);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react73.useSyncExternalStore)(team.taskInbox.subscribe, team.taskInbox.getSnapshot);
+  (0, import_react73.useEffect)(() => {
     const stopWatching = watchDeletedSubjects(team);
     const stopRemembering = rememberConversation(team);
     const stopInbox = team.taskInbox.start();
@@ -23641,27 +23741,27 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
     };
   }, [team]);
   const { hooks, actions } = team;
-  actions.sessionPermission = ctx.sessions.retain ? (sessionId) => /* @__PURE__ */ import_react72.default.createElement(SessionPermissions, { key: sessionId, ctx, sessionId }) : void 0;
-  const timeline = (0, import_react72.useSyncExternalStore)(nativeTasks.subscribe, nativeTasks.getSnapshot);
-  const embeddedTimeline = (0, import_react72.useSyncExternalStore)(nativeTasks.embedded.subscribe, nativeTasks.embedded.getSnapshot);
-  const TimelineConflict = (0, import_react72.useSyncExternalStore)(nativeTasks.conflict.subscribe, nativeTasks.conflict.getSnapshot);
+  actions.sessionPermission = ctx.sessions.retain ? (sessionId) => /* @__PURE__ */ import_react73.default.createElement(SessionPermissions, { key: sessionId, ctx, sessionId }) : void 0;
+  const timeline = (0, import_react73.useSyncExternalStore)(nativeTasks.subscribe, nativeTasks.getSnapshot);
+  const embeddedTimeline = (0, import_react73.useSyncExternalStore)(nativeTasks.embedded.subscribe, nativeTasks.embedded.getSnapshot);
+  const TimelineConflict = (0, import_react73.useSyncExternalStore)(nativeTasks.conflict.subscribe, nativeTasks.conflict.getSnapshot);
   actions.taskTabLabel = embeddedTimeline ? "Timeline" : void 0;
-  actions.TaskPanel = (0, import_react72.useMemo)(() => function TaskPanel({ sessionId, bucket }) {
+  actions.TaskPanel = (0, import_react73.useMemo)(() => function TaskPanel({ sessionId, bucket }) {
     const roster2 = hooks.useRoster((value) => value);
     const bot = roster2.byId[sessionId];
     const room2 = roster2.roomsById[sessionId];
-    if (bucket === "todos" && embeddedTimeline && (room2 || bot)) return /* @__PURE__ */ import_react72.default.createElement(EmbeddedTodoPanel, { owner: room2 ?? bot, group: Boolean(room2), timeline: embeddedTimeline, nativeTimeline: timeline, ctx });
-    const panel = bucket === "todos" && bot && !room2 && timeline ? /* @__PURE__ */ import_react72.default.createElement(NativeTodoPanel, { bot, timeline, ctx }) : /* @__PURE__ */ import_react72.default.createElement(ConversationTaskPanel, { team, ctx, sessionId, bucket, includeGroupPlans: Boolean(room2 && embeddedTimeline) });
-    return bucket === "todos" && TimelineConflict ? /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement(TimelineConflict, null), panel) : panel;
+    if (bucket === "todos" && embeddedTimeline && (room2 || bot)) return /* @__PURE__ */ import_react73.default.createElement(EmbeddedTodoPanel, { owner: room2 ?? bot, group: Boolean(room2), timeline: embeddedTimeline, nativeTimeline: timeline, ctx });
+    const panel = bucket === "todos" && bot && !room2 && timeline ? /* @__PURE__ */ import_react73.default.createElement(NativeTodoPanel, { bot, timeline, ctx }) : /* @__PURE__ */ import_react73.default.createElement(ConversationTaskPanel, { team, ctx, sessionId, bucket, includeGroupPlans: Boolean(room2 && embeddedTimeline) });
+    return bucket === "todos" && TimelineConflict ? /* @__PURE__ */ import_react73.default.createElement(import_react73.default.Fragment, null, /* @__PURE__ */ import_react73.default.createElement(TimelineConflict, null), panel) : panel;
   }, [team, ctx, hooks, timeline, embeddedTimeline, TimelineConflict]);
-  actions.WechatLinks = (0, import_react72.useMemo)(() => function Links(props) {
-    return /* @__PURE__ */ import_react72.default.createElement(WechatLinks, { ...props, editable: !team.roster.getSnapshot().readOnly });
+  actions.WechatLinks = (0, import_react73.useMemo)(() => function Links(props) {
+    return /* @__PURE__ */ import_react73.default.createElement(WechatLinks, { ...props, editable: !team.roster.getSnapshot().readOnly });
   }, [team]);
-  actions.Queue = (0, import_react72.useMemo)(() => function Queue({ sessionId }) {
-    const roster2 = (0, import_react72.useSyncExternalStore)(team.roster.subscribe, team.roster.getSnapshot);
+  actions.Queue = (0, import_react73.useMemo)(() => function Queue({ sessionId }) {
+    const roster2 = (0, import_react73.useSyncExternalStore)(team.roster.subscribe, team.roster.getSnapshot);
     const owner = roster2.byId[sessionId] ?? roster2.roomsById[sessionId];
     const part = owner ? currentPart(owner) : sessionId;
-    return ctx.sessions.retain ? /* @__PURE__ */ import_react72.default.createElement(SessionQueue, { key: part, ctx, sessionId: part, editable: !roster2.readOnly }) : null;
+    return ctx.sessions.retain ? /* @__PURE__ */ import_react73.default.createElement(SessionQueue, { key: part, ctx, sessionId: part, editable: !roster2.readOnly }) : null;
   }, [team, ctx]);
   actions.taskUnread = (id, bucket) => {
     const snapshot = team.roster.getSnapshot();
@@ -23673,11 +23773,11 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   };
   const shown = hooks.useShown((value) => value);
   const roster = hooks.useRoster((value) => value);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react73.useEffect)(() => {
     team.taskInbox.update(roster, Boolean(timeline));
   }, [team, roster, timeline]);
   const prefs = roster.prefs;
-  (0, import_react72.useEffect)(() => {
+  (0, import_react73.useEffect)(() => {
     const root = sceneRoot();
     if (!root) return;
     root.dataset.btMotion = prefs?.motion ?? "normal";
@@ -23685,7 +23785,7 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
     root.style.setProperty("--bt-msg-w", String(widthOf(prefs) / 100));
     root.style.setProperty("--bt-flat-w", String(flatWidthOf(prefs) / 100));
   }, [prefs]);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react73.useEffect)(() => {
     if (!requests) return;
     let stopped = false;
     const show2 = async () => {
@@ -23707,12 +23807,12 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
       document.removeEventListener("visibilitychange", show2);
     };
   }, [team, requests]);
-  const OverviewPage = (0, import_react72.useMemo)(() => function OverviewPage2() {
-    return /* @__PURE__ */ import_react72.default.createElement(TeamOverview, { team, ctx, embedded: true });
+  const OverviewPage = (0, import_react73.useMemo)(() => function OverviewPage2() {
+    return /* @__PURE__ */ import_react73.default.createElement(TeamOverview, { team, ctx, embedded: true });
   }, [team, ctx]);
-  const hostSessions = (0, import_react72.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
-  const ownSessions = (0, import_react72.useSyncExternalStore)(team.sessions.subscribe, team.sessions.getSnapshot);
-  const sessionList = (0, import_react72.useMemo)(() => {
+  const hostSessions = (0, import_react73.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
+  const ownSessions = (0, import_react73.useSyncExternalStore)(team.sessions.subscribe, team.sessions.getSnapshot);
+  const sessionList = (0, import_react73.useMemo)(() => {
     const byId = Object.fromEntries(Object.entries(hostSessions.byId).map(([id, row]) => [id, { ...row, retainedBy: {} }]));
     for (const [id, row] of Object.entries(ownSessions.byId)) byId[id] = { ...byId[id], retainedBy: {}, ...row };
     return { ...ownSessions, byId };
@@ -23725,14 +23825,14 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
     useSessions: (selector) => selector(sessionList)
   };
   const themed = themeCss(allThemes()[prefs?.theme] ?? allThemes().deepseek, prefs?.accent);
-  return /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react72.default.createElement(TeamHeader, { team, views }), /* @__PURE__ */ import_react72.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, { key: shown }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react72.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react72.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react72.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react72.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react72.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react72.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react72.default.createElement(ErrorToast, { ...views })));
+  return /* @__PURE__ */ import_react73.default.createElement(import_react73.default.Fragment, null, /* @__PURE__ */ import_react73.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react73.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react73.default.createElement(TeamHeader, { team, views }), /* @__PURE__ */ import_react73.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react73.default.createElement(import_react73.default.Fragment, { key: shown }, /* @__PURE__ */ import_react73.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react73.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react73.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react73.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react73.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react73.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react73.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react73.default.createElement(ErrorToast, { ...views })));
 }
 function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, nativeTasks }) {
-  const root = (0, import_react72.useRef)(null);
-  const [ready, setReady] = (0, import_react72.useState)(false);
-  const [viewport, setViewport] = (0, import_react72.useState)(0);
-  (0, import_react72.useLayoutEffect)(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState]);
-  (0, import_react72.useLayoutEffect)(() => {
+  const root = (0, import_react73.useRef)(null);
+  const [ready, setReady] = (0, import_react73.useState)(false);
+  const [viewport, setViewport] = (0, import_react73.useState)(0);
+  (0, import_react73.useLayoutEffect)(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState]);
+  (0, import_react73.useLayoutEffect)(() => {
     const release = mountScene(root.current);
     const measure = () => setViewport(root.current?.clientWidth ?? 0);
     const observer = new ResizeObserver(measure);
@@ -23751,7 +23851,7 @@ function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, native
       release();
     };
   }, []);
-  return /* @__PURE__ */ import_react72.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react72.default.createElement(TeamView, { ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }));
+  return /* @__PURE__ */ import_react73.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react73.default.createElement("style", null, scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react73.default.createElement(TeamView, { ctx, requests, teamState, useSessionStatus, nativeTasks, viewport }));
 }
 
 // src/client/approval-notices.js
@@ -24036,7 +24136,7 @@ function createTeamState(locale) {
 }
 
 // src/client/mek/index.jsx
-var import_react73 = __toESM(require("react"), 1);
+var import_react74 = __toESM(require("react"), 1);
 var inject = ["slots", "layout", "sessions", "uiWorkspace"];
 var PANEL = "mek-bot";
 function apply(ctx) {
@@ -24051,9 +24151,9 @@ function apply(ctx) {
     },
     shownSession: () => sceneRoot()?.querySelector("[data-mek-session]")?.dataset.mekSession ?? null
   }));
-  const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react73.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react73.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react73.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
+  const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react74.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react74.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react74.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
   ctx.slots.inject("main", () => {
-    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, panelId: PANEL, requests, teamState, useSessionStatus, nativeTasks }));
+    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react74.default.createElement(NativeBot, { ctx, panelId: PANEL, requests, teamState, useSessionStatus, nativeTasks }));
     ctx.effect(() => rememberPanel(ctx.layout, PANEL));
   });
   ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: -50, label: () => "Bot" }, Icon));

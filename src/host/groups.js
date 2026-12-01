@@ -274,6 +274,7 @@ export function install(rt) {
     for (const round of rt.roomProgress.values()) {
       if (round.roomId === room.id) round.replies.push({ kind: 'folder', text, time: Date.now() })
     }
+    rt.notifyRoomChatProgress?.(room.id)
     await rt.save()
   }
   rt.roomFolderNotice = roomFolderNotice
@@ -471,6 +472,7 @@ export function install(rt) {
   const postInRound = (room, round, member, text, duration) => {
     appendRoom(room, { who: member.name, botId: member.id, text })
     round.replies.push({ botId: member.id, name: member.name, color: member.color, text, time: Date.now(), ...(duration === undefined ? {} : { duration }) })
+    rt.notifyRoomChatProgress?.(room.id)
     void rt.save().catch(() => {})
   }
 
@@ -756,6 +758,7 @@ export function install(rt) {
           .finally(() => { turns.delete(turn); round.nudge() })
         turns.add(turn)
       }
+      rt.notifyRoomChatProgress?.(room.id)
       // The greeting round leaves the user's messages for a round of their own.
       if (turns.size === 0 && !round.slots.some(slot => slot.status === 'waiting') && (round.kickoff || waitingLines(agent).length === 0)) break
     }
@@ -770,6 +773,7 @@ export function install(rt) {
       appendRoom(room, { who: 'DS Bot', kind: 'notice', reason: 'admin-passed', names: [round.soleAdmin.name] })
       // The round the user watched shows the same notice as one line of its replies.
       round.replies.push({ kind: 'admin-passed', botId: round.soleAdmin.id, name: round.soleAdmin.name, color: round.soleAdmin.color, time: Date.now() })
+      rt.notifyRoomChatProgress?.(room.id)
       await rt.save()
     }
   }
@@ -1010,12 +1014,14 @@ export function install(rt) {
       if (posts.some(post => post.resumed || post.stopped || post.done)) await rt.save()
       releaseParked(room, round)
       rt.roomProgress.set(exec.callId, round)
+      rt.notifyRoomChatProgress?.(room.id)
       try {
         await runRound(room, round, exec.signal, exec.agent)
       } catch (error) {
         rt.warn('ds-bot: group round in %s stopped: %s', room.name, error)
       } finally {
         rt.roomProgress.delete(exec.callId)
+        rt.notifyRoomChatProgress?.(room.id)
       }
       if (exec.signal?.aborted) {
         for (const turn of round.started) {

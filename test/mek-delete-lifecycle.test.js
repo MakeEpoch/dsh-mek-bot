@@ -63,6 +63,7 @@ const roster = () => ({revision,todos:todoFixtures,mainBotId:'main',mainBotIds:[
 const fetch = async (url,options={}) => {
  if(url.startsWith('api/bot/feed')) return new Response(new ReadableStream({ start(controller) {
   feedControllers.add(controller)
+  controller.enqueue(new TextEncoder().encode('event: hello\ndata: {}\n\n'))
   if(url.includes('state=1')) controller.enqueue(new TextEncoder().encode('event: team-state\ndata: '+JSON.stringify(roster())+'\n\n'))
   options.signal?.addEventListener('abort',()=>{feedControllers.delete(controller);controller.close()},{once:true})
  } }))
@@ -71,9 +72,17 @@ const fetch = async (url,options={}) => {
  if(endpoint==='state') value=roster()
  else if(endpoint==='set-flags') { if(payload.pinned)favorites.add(payload.id);else favorites.delete(payload.id);revision++ }
  else if(endpoint==='mek-task-list') value={tasks:roster().tasks,nextCursor:null}
- else if(endpoint==='room-chat') value=groupHistory ? groupHistory(payload.cursor) : {sessionId:payload.roomId,part:0,items:[],cursor:null,progress:groupProgress}
+ else if(endpoint==='room-chat') {
+  const page=groupHistory ? groupHistory(payload.cursor) : {sessionId:payload.roomId,part:0,items:[],cursor:null}
+  const items=page.items.map(item=>({...item,sessionId:page.sessionId,part:page.part,block:0,key:`${page.sessionId}:${item.seq}:0`}))
+  const seq=items.at(-1)?.seq??-1
+  const rounds=groupProgress.map(callId=>({callId,replies:[],speaking:groupSpeaking}))
+  const resume=payload.resume
+  value=resume?.sessionId===page.sessionId
+   ? {sessionId:page.sessionId,items:items.filter(item=>item.seq>resume.afterSeq),afterSeq:resume.afterSeq,beforeSeq:null,seq,rounds}
+   : {...page,items,seq,rounds}
+ }
  else if(endpoint==='image') { imageReads.push(payload.sessionId); value={attachment:{mediaType:'image/png'},data:'AAAA'} }
- else if(endpoint==='room-progress') value=groupProgress.map(callId=>({callId,replies:[],speaking:groupSpeaking}))
  else if(endpoint==='chat') value={sessionId:payload.botId,items:[],cursor:null}
  else if(endpoint==='send') {sends.push(payload);if(refuseSend)return new Response(JSON.stringify({ok:false,error:{code:'bot/refused',message:'Mock send refused'}}))}
  else if(endpoint==='view-reply') {
@@ -88,7 +97,7 @@ const fetch = async (url,options={}) => {
 win.__ModuleLoader__={load: value=>{win.moduleEntry=value}}
 const errors=[]
 const logger={...console,error:(...args)=>{errors.push(args.map(x=>x?.stack??String(x)).join(' '))}}
-runInNewContext(readFileSync(`${plugin}/client.js`,'utf8'),{window:win,document:win.document,navigator:win.navigator,console:logger,fetch,Response,ReadableStream,TextDecoder,AbortController,URL,URLSearchParams,Element:win.Element,HTMLElement:win.HTMLElement,MutationObserver:win.MutationObserver,ResizeObserver,IntersectionObserver,localStorage:win.localStorage,sessionStorage:win.sessionStorage,FileReader:win.FileReader,crypto:globalThis.crypto,CSS:{escape:x=>x},getComputedStyle:win.getComputedStyle.bind(win),requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),matchMedia:win.matchMedia,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,performance})
+runInNewContext(readFileSync(`${plugin}/client.js`,'utf8'),{window:win,document:win.document,navigator:win.navigator,console:logger,fetch,Response,ReadableStream,TextEncoder,TextDecoder,AbortController,URL,URLSearchParams,Element:win.Element,HTMLElement:win.HTMLElement,MutationObserver:win.MutationObserver,ResizeObserver,IntersectionObserver,localStorage:win.localStorage,sessionStorage:win.sessionStorage,FileReader:win.FileReader,crypto:globalThis.crypto,CSS:{escape:x=>x},getComputedStyle:win.getComputedStyle.bind(win),requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),matchMedia:win.matchMedia,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,performance})
 const platform={react:React,'react-dom':ReactDOM,'@deepseek-ai/dsh-client-ui-primitives':{MarkdownText:({text})=>React.createElement('span',null,text),FishLogo:()=>React.createElement('span',null,'Fish')}}
 const exports=win.moduleEntry.factory(name=>platform[name])
 const registrations=[]
@@ -108,7 +117,7 @@ const pause=()=>new Promise(resolve=>setTimeout(resolve,15))
 async function refresh() {
  await act(async()=>{
   revision++
-  const events='event: team-state\ndata: '+JSON.stringify(roster())+'\n\nevent: live\ndata: {}\n\n'
+  const events='event: team-state\ndata: '+JSON.stringify(roster())+'\n\nevent: room-chat-change\ndata: {"roomId":"group-fixture"}\n\n'
   for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode(events))
   await pause()
  })
@@ -490,7 +499,7 @@ try {
  groupWork=[];groupProgress=[];await refresh()
  assert.equal(document.querySelector('[data-group-running]').children.length,0,'exclude idle and privately busy members')
  doing=null;await refresh()
- // Independent Session sequences must survive cross-part pagination and polling.
+ // Independent Session sequences must survive pagination and feed catch-up.
  groupHistory=cursor=>cursor
   ? {sessionId:'earlier-part',part:0,items:[{kind:'user',seq:10,text:'EARLIER_TEN',time:1000},{kind:'user',seq:30,text:'EARLIER_THIRTY',time:2000}],cursor:null,progress:[]}
   : {sessionId:'current-part',part:1,items:[{kind:'user',seq:10,text:'CURRENT_TEN',time:3000,imageAttachments:[{attachmentId:'sha256:fixture',mediaType:'image/png'}],imageSessionId:'current-part'}],cursor:{part:0},progress:[]}

@@ -1,8 +1,10 @@
 import { openFeed as connectFeed } from '../bot-view/feed-transport.js'
+import { roomChatTopic } from '../../shared/room-chat-events.js'
 
 // Native notices and the mounted Bot pane share one stream. Hidden tabs
 // release scarce HTTP sockets.
 const listeners = new Map()
+const roomListeners = new Set()
 let connection = null
 let latestNotices, latestTeam
 let shared
@@ -139,6 +141,7 @@ export function configureFeed(ctx) {
     shared = value
     publish('lost', {})
     followVisibility()
+    for (const update of roomListeners) update()
   }
   const initial = ctx.get?.('mekEvents')
   select(initial?.version === 1 ? initial : undefined)
@@ -174,5 +177,29 @@ export function openFeed(onEvent, { state = false } = {}) {
     if (!listeners.delete(listener)) return
     followVisibility()
     if (listeners.size === 0) globalThis.document.removeEventListener('visibilitychange', followVisibility)
+  }
+}
+
+export function openRoomFeed(roomId, listener) {
+  const topic = roomChatTopic(roomId)
+  let stop, mode
+  const update = () => {
+    const next = globalThis.document.hidden ? undefined : topic && shared?.topicFamilies ? shared : 'compatibility'
+    if (next === mode) return
+    stop?.()
+    if (mode) listener('lost', {})
+    mode = next
+    if (mode === 'compatibility') stop = openFeed((event, data) => {
+      if (event === 'hello' || event === 'lost' || (event === 'room-chat-change' && data.roomId === roomId)) listener(event, data)
+    })
+    else stop = mode?.subscribe(topic, listener)
+  }
+  roomListeners.add(update)
+  globalThis.document.addEventListener('visibilitychange', update)
+  update()
+  return () => {
+    roomListeners.delete(update)
+    globalThis.document.removeEventListener('visibilitychange', update)
+    stop?.()
   }
 }

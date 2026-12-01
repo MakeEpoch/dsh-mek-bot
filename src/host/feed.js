@@ -7,6 +7,8 @@
 //   stream    the reply a Bot is writing: a start, its text as it comes, an end
 import { ROUTE } from './constants.js'
 import { createStateFeed } from './state-feed.js'
+import { createRoomFeed } from './mek-room-feed.js'
+import { ROOM_CHAT_TOPIC, roomChatTopicId } from '../shared/room-chat-events.js'
 
 export const FEED_ROUTE = `${ROUTE}/feed`
 // A comment line now and then keeps an idle connection open.
@@ -21,6 +23,9 @@ export function install(rt) {
   const { ctx, state } = rt
   const encoder = new TextEncoder()
   const clients = new Set()
+  const roomClients = new Set()
+  const rooms = rt.config?.coordinateTasks ? createRoomFeed(rt, roomClients) : undefined
+  rt.notifyRoomChatProgress = rooms?.progress
   const legacy = new Map()
   const send = (controller, chunk) => {
     if ((controller.desiredSize ?? 0) < -MAX_QUEUED) {
@@ -46,6 +51,7 @@ export function install(rt) {
   }
 
   rt.stateSaved = () => {
+    rooms?.stateChanged()
     if (clients.size > 0) publish('revision', { revision: state.revision })
     publishNotices()
     team.invalidate()
@@ -67,6 +73,7 @@ export function install(rt) {
   })
 
   ctx.on('session/event', (session, event) => {
+    rooms?.event(session, event)
     if (clients.size === 0) return
     const botId = rt.chatOwners.get(session.id)
     if (botId === undefined) return
@@ -94,13 +101,15 @@ export function install(rt) {
     }
   })
 
-  const openEvents = (client) => {
+  const openEvents = (client, roomChanges = false) => {
     const notices = rt.mekNoticeView?.()
     if (notices && clients.size === 0) lastNotices = JSON.stringify(notices)
     clients.add(client)
+    if (roomChanges) roomClients.add(client)
     client('hello', { revision: state.revision, notices })
     return () => {
       clients.delete(client)
+      roomClients.delete(client)
       if (clients.size === 0) writing.clear()
     }
   }
@@ -114,7 +123,7 @@ export function install(rt) {
       return openEvents((event, value) => {
         if (event === 'hello' || event === 'notices') output.snapshot(event, value)
         else output.emit(event, value)
-      })
+      }, typeof events.registerFamily !== 'function')
     }), 'ds-bot: MEK event topic')
     scope.effect(() => events.register('bot.team', async (output, { locale, signal }) => {
       await rt.load()
@@ -127,6 +136,13 @@ export function install(rt) {
       team.add(client)
       return () => team.remove(client)
     }), 'ds-bot: MEK team topic')
+    if (typeof events.registerFamily === 'function') scope.effect(() => events.registerFamily(ROOM_CHAT_TOPIC, async (output, { topic, signal }) => {
+      const roomId = roomChatTopicId(topic)
+      if (!roomId) return
+      // The gateway authenticates this flow just as it does the room-chat RPC.
+      await rt.load()
+      return rooms.follow(roomId, output, signal)
+    }), 'ds-bot: MEK group chat topics')
   })
 
   ctx.effect(() => ctx.connection.fetch.register({
@@ -142,7 +158,7 @@ export function install(rt) {
       const body = new ReadableStream({
         start(own) {
           const client = (event, value) => send(own, frame(event, value))
-          const stopEvents = openEvents(client)
+          const stopEvents = openEvents(client, Boolean(rooms))
           if (wantsTeam) team.add(client)
           release = () => {
             if (!legacy.delete(own)) return
@@ -169,6 +185,7 @@ export function install(rt) {
     return () => {
       clearInterval(keepalive)
       clearTimeout(liveTimer)
+      rooms?.dispose()
       for (const release of legacy.values()) release()
     }
   }, 'ds-bot: live feed')

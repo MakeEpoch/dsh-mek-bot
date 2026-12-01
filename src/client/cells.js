@@ -990,10 +990,11 @@ function RelayEvent({ reply, bot, sessionId, actions }) {
   return null
 }
 
-export function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi, useWork, showActivity = true, filterReply }) {
+export function GroupReplies({ sessionId, callId, done, content, roster, actions, useUi, useWork, showActivity = true, filterReply, liveRound }) {
   const [live, setLive] = useState({ replies: [], speaking: [] })
+  const controlled = liveRound !== undefined
   useEffect(() => {
-    if (done) return undefined
+    if (done || controlled) return undefined
     let stop = false
     let timer
     let seen = ''
@@ -1007,8 +1008,8 @@ export function GroupReplies({ sessionId, callId, done, content, roster, actions
     }
     void tick()
     return () => { stop = true; clearTimeout(timer) }
-  }, [done, sessionId, callId])
-  let replies = live.replies
+  }, [done, controlled, sessionId, callId])
+  let replies = liveRound?.replies ?? live.replies
   let broken = false
   if (done) {
     const parsed = parseReplies(contentText(content))
@@ -1018,7 +1019,7 @@ export function GroupReplies({ sessionId, callId, done, content, roster, actions
   if (filterReply) replies = replies.filter(filterReply)
   // Every member answering in the round is typing; what each is doing comes as text,
   // so the cell redraws only when that changes.
-  const pending = !showActivity || done ? [] : live.speaking
+  const pending = !showActivity || done ? [] : liveRound?.speaking ?? live.speaking
   const doing = JSON.parse(useWork?.(work => JSON.stringify(pending.map((id) => {
     const tool = work.bots?.[id]?.tool
     return tool ? [tool, workPhrase(work.bots[id])] : []

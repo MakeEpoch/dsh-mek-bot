@@ -1,6 +1,6 @@
 // Client channel: the team view the browser renders, and the POST /api/bot endpoints.
 import { randomUUID } from 'node:crypto'
-import { roomChatPage, roomChatVisiblePage } from './mek-room-chat.js'
+import { roomChatPage, roomChatRead, roomChatVisiblePage } from './mek-room-chat.js'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installBtw } from './btw.js'
 import { install as installSide } from './side.js'
@@ -327,6 +327,7 @@ export function install(rt) {
           return ok(await rt.usageView({ timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined }))
         case 'room-chat':
           await rt.load()
+          if (body.live === true) return ok(await roomChatRead(rt, String(body.roomId ?? ''), body.cursor, body.resume, signal))
           return ok(body.visible === true
             ? await roomChatVisiblePage(rt, String(body.roomId ?? ''), body.cursor, body.knownSession, signal)
             : await roomChatPage(rt, String(body.roomId ?? ''), body.cursor, signal))
