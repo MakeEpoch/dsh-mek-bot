@@ -55,6 +55,23 @@ test('visible Main Bot and group messages are published without hidden turns or 
   assert.equal(messages.length, 2)
 })
 
+test('a proactive Codex trigger keeps pending questions and shows only the Bot reply', async t => {
+  const { ctx, rt } = await fixture(t)
+  const events = [
+    { type: 'user/message', seq: 1, data: { source: { kind: 'user', rpcId: 'mek-codex-follow:' + 'a'.repeat(64) }, content: [{ type: 'text', text: '[MEK Codex follow update]' }] } },
+    { type: 'assistant/message', seq: 2, data: { turn: 1, message: { content: [{ type: 'text', text: 'Codex 已完成' }] } } },
+    { type: 'user/message', seq: 3, data: { source: { kind: 'user', rpcId: 'manual-1' }, content: [{ type: 'text', text: '看看结果' }] } },
+  ]
+  assert.deepEqual(rt.displayItems('chief-current', events).map(({ kind, text }) => [kind, text]), [
+    ['bot', 'Codex 已完成'],
+    ['user', '看看结果'],
+  ])
+  const question = { id: 'pending-question' }
+  rt.state.questions['chief-current'] = question
+  for (const observe of ctx.listeners.get('session/event')) await observe({ id: 'chief-current' }, events[0])
+  assert.equal(rt.state.questions['chief-current'], question)
+})
+
 test('a saved Main Bot question is sent as text and a natural WeChat reply closes the same card', async t => {
   const { rt, bridge, prompts } = await fixture(t)
   const messages = [], target = { kind: 'bot', id: 'chief' }

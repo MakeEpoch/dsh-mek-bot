@@ -19,6 +19,7 @@ import { BlockAssembler, createUserMessage, LlmError } from '@deepseek-ai/dsh-ll
 import { openTurnAt } from './btw.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, REPLY_KIND, SOURCE_KIND } from './constants.js'
 import { turnFailure } from './turns.js'
+import { isCodexFollowNotice } from './mek-codex-follow.js'
 import { parseReplies, stackReplies } from '../shared/group-replies.js'
 import { CHECKPOINT_PROMPT, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, linesFor, parseDecision, stewardRequest } from './steward.js'
 import { RESUME_DELAY_MS } from './resume.js'
@@ -1602,6 +1603,7 @@ export function install(rt) {
       if (event.type !== 'user/message') continue
       const source = event.data?.source
       if (source?.kind === 'user') {
+        if (isCodexFollowNotice(source.rpcId)) continue
         const content = Array.isArray(event.data.content) ? event.data.content : []
         const images = content.filter(block => block?.type === 'image').length
         const imageAttachments = content.filter(block => block?.type === 'image' && block.attachment).map(block => block.attachment)

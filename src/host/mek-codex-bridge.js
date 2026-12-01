@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerTeamTool } from './team-registration.js'
 import { output } from './tools.js'
+import { createCodexFollowers } from './mek-codex-follow.js'
 
 const text = (description, required = true) => ({ type: 'string', description, ...(required ? { required: true } : {}) })
 const chat = { thread_id: text('Exact threadId from list_codex_chats.') }
@@ -15,13 +16,16 @@ const instruction = (args, exec) => ({
 
 export function install(rt) {
   let bridge
+  const followers = createCodexFollowers(rt)
   rt.ctx.inject?.(['mekCodexBridge'], scope => {
     const service = scope.get('mekCodexBridge')
     if (service?.version !== 1) return
     scope.effect(() => {
       bridge = service
+      const disconnect = typeof service.follow === 'function' ? followers.connect(service) : undefined
       rt.syncScopedTools?.()
       return () => {
+        disconnect?.()
         if (bridge !== service) return
         bridge = undefined
         rt.syncScopedTools?.()
@@ -71,4 +75,8 @@ export function install(rt) {
   }, (service, args) => service.steer({ ...target(args), text: args.instructions }))
   register('stop_codex_work', ['interrupt'], 'Stop the exact running Codex turn selected by the user. Report a stop request separately from its final status.', turn,
     (service, args) => service.interrupt(target(args)))
+  register('take_over_codex_chat', ['follow'], 'Use when the user asks you to actively take over and follow a specific Codex conversation. Follow stage changes until released. When another client still owns the conversation, report observation access and wait for it to release before sending instructions.', chat,
+    (_service, args, exec) => followers.takeOver({ threadId: args.thread_id, botId: rt.chatOwners.get(exec.agent.id), signal: exec.signal }))
+  register('release_codex_chat', ['follow'], 'Release proactive follow for the selected Codex conversation. The active Codex turn continues. Stop sending proactive updates for this conversation.', chat,
+    (_service, args, exec) => followers.release({ threadId: args.thread_id, botId: rt.chatOwners.get(exec.agent.id) }))
 }

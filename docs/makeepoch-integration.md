@@ -142,6 +142,8 @@ The native entry provides `mekBotBridge` v1 using public Cordis service registra
 
 派工工具返回包含 `requestId` 与 `turnId` 的回执。Bot 可以按轮次查状态和结果。发送结果不明时保留状态，审批由使用者在 Codex 中处理。
 
+在主 Bot 私聊使用 `take_over_codex_chat` 可接入并主动跟进指定会话，使用 `release_codex_chat` 可停止跟进。阶段变化、待审批和终态回到同一个主 Bot 的私聊，微信关联沿用现有的私聊投递。释放跟进后，当前 Codex 工作继续运行。
+
 ## WeChat target settings (0.2.9)
 
 The native details settings render an optional link editor supplied by `dsh-mek-im-base`. `wechatBotLinks` v1 provides credential-free target views and revisioned updates; Bot resolves stable Main Bot/group identity before forwarding. Optional service references are obtained and released in the injected scope. Transport availability, account login and policy states remain distinct from plugin absence/version mismatch. The IM base owns discovery and persistence; the native client never reads account credentials or reply context tokens. WechatPad enriches existing group candidates with cached group names; the Bot client keeps the chat ID as the binding key and displays it alongside the name to distinguish duplicates.

@@ -7,6 +7,7 @@ import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 import { HANDOFF_ACK, LATE_ANSWER, MESSAGE_INLINE_MAX, REFERENCE_KIND, REPLY_KIND, SOURCE_KIND, STEER_CUT } from './constants.js'
 import { cleanText } from './diagnostics.js'
 import { absoluteLinks } from './links.js'
+import { isCodexFollowNotice } from './mek-codex-follow.js'
 import { splitRef, textOf } from './text.js'
 import { reminderText } from './schedules.js'
 
@@ -836,6 +837,7 @@ export function install(rt) {
         break
       case 'user/message': {
         const source = event.data?.source
+        const codexNotice = source?.kind === 'user' && isCodexFollowNotice(source.rpcId)
         if (source?.kind === 'subagent-settled' || source?.kind === 'agent-message') {
           if (typeof source.senderSessionId === 'string') {
             noteSubagentEnd(source.senderSessionId)
@@ -846,7 +848,7 @@ export function install(rt) {
             void rt.resolveAgent(id).then(agent => agent?.cancel({ kind: 'hook', reason: 'ds-bot/stopped' })).catch(() => {})
             break
           }
-        } else if (source?.kind === 'user' || source?.kind === SOURCE_KIND) {
+        } else if (!codexNotice && (source?.kind === 'user' || source?.kind === SOURCE_KIND)) {
           stoppedSubagentParents.delete(id)
         }
         // A result that came back counts as taken once a turn reads it.
@@ -958,7 +960,7 @@ export function install(rt) {
               claimTrigger(id, entry, info)
             } else if (rt.workOf?.(entry.info) !== run.parent) entry.later = [...(entry.later ?? []), { info, text: textOf(event.data.content) }]
           }
-        } else if (source?.kind === 'user' || source?.kind === REPLY_KIND) {
+        } else if (!codexNotice && (source?.kind === 'user' || source?.kind === REPLY_KIND)) {
           if (rt.roomOf(id) && source.kind === 'user') {
             const content = Array.isArray(event.data.content) ? event.data.content : []
             const images = content.filter(block => block?.type === 'image' && !block.offloaded).map(block => block.attachment)
