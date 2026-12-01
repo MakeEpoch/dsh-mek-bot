@@ -154,6 +154,29 @@ test('applying a Bot model leaves the DSH default as the user set it', async () 
   assert.equal(bot.appliedModel, 'deepseek/v4-flash')
 })
 
+test('startup group model synchronization records Session selections without writing the DSH default', async () => {
+  const { rt, selected, saved } = bench()
+  const choices = []
+  const validated = []
+  rt.ctx.sessionController.resolveAgent = async sessionId => ({
+    agent: { model: { select: selection => choices.push([sessionId, selection]) } },
+  })
+  rt.ctx.llm.isModelInCatalog = async (_provider, model) => model === 'v4-flash'
+  rt.ctx.llm.resolveCallConfig = async selection => { validated.push(selection) }
+  rt.state.bots.b1 = { id: 'b1', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' }
+  rt.groupSessionsOf = () => ['g1', 'g2']
+
+  await rt.catalog()
+  await rt.syncModels()
+  const selection = { provider: 'deepseek', model: 'v4-flash' }
+  assert.deepEqual(choices, [['g1', selection], ['g2', selection]])
+  assert.deepEqual(validated, [selection, selection])
+  await assert.rejects(rt.selectSessionModel('g1', { provider: 'deepseek', model: 'gone' }), { code: 'session/model-unavailable' })
+  assert.equal(choices.length, 2)
+  assert.deepEqual(selected, [])
+  assert.deepEqual(saved, [])
+})
+
 test('a Bot model applies its thinking level, and only re-selects on a change', async () => {
   const { rt, selected } = bench({ reasoning: { 'deepseek/v4-flash': { reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' } } } })
   const bot = { id: 'b1', model: 'deepseek/v4-flash', effort: 'low' }

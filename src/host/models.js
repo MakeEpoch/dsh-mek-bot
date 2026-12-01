@@ -226,26 +226,45 @@ export function install(rt) {
     return resolveEffort(ref, wanted).catch(() => undefined)
   }
 
-  // DSH's selectModel also saves the selection as the profile default model, in the
-  // background. A Bot's model is its own, so the user's default is written back after
-  // it. Selections run one at a time and wait for the write-back: profile writes land in
-  // submission order, so the next one reads the user's default, not a Bot's.
+  async function recordSessionSelection(sessionId, selection) {
+    const controller = ctx.sessionController
+    const resolved = await controller.resolveAgent?.(sessionId)
+    if (resolved?.error) {
+      throw Object.assign(new Error(resolved.error.message ?? 'Session unavailable'), { code: resolved.error.code })
+    }
+    const model = resolved?.agent?.model
+    if (typeof model?.select === 'function') {
+      const available = ctx.llm.isModelInCatalog
+        ? await ctx.llm.isModelInCatalog(selection.provider, selection.model)
+        : (await ctx.llm.listModels(selection.provider)).some(entry => entry.id === selection.model)
+      if (!available) {
+        throw Object.assign(new Error('Select an available model before sending a message.'), { code: 'session/model-unavailable' })
+      }
+      await ctx.llm.resolveCallConfig(selection)
+      model.select(selection)
+      return { selected: selection }
+    }
+
+    // Older hosts only expose the model picker that also saves the profile default.
+    const defaults = ctx.get?.('agentDefaultModel')
+    const before = defaults?.currentSelection?.()
+    const result = await controller.selectModel({ sessionId, ...selection })
+    if (before?.provider && before?.model && !sameSelection(before, result?.selected ?? selection)) {
+      await defaults.saveSelection(before).catch(error => rt.warn('ds-bot: the default model was not restored: %s', error))
+    }
+    return result
+  }
+
   let selecting = Promise.resolve()
   // Recheck group Sessions after every restart: Bot-level applied fields cannot
   // prove that an older group Session received the member's thinking level.
   const sessionSelections = new Map()
   function selectSessionModel(sessionId, { provider, model, reasoningEffort }) {
     const run = selecting.then(async () => {
-      const defaults = ctx.get?.('agentDefaultModel')
-      const before = defaults?.currentSelection?.()
-      const result = await ctx.sessionController.selectModel({
-        sessionId, provider, model,
+      const result = await recordSessionSelection(sessionId, {
+        provider, model,
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       })
-      const saved = result?.selected ?? { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
-      if (before?.provider && before?.model && !sameSelection(before, saved)) {
-        await defaults.saveSelection(before).catch(error => rt.warn('ds-bot: the default model was not restored: %s', error))
-      }
       sessionSelections.set(sessionId, { provider, model, reasoningEffort })
       return result
     })
