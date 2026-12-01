@@ -12,6 +12,13 @@ const browser = await chromium.launch({ executablePath: process.env.DSH_TEST_CHR
 try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: 'en-US' })
   const errors = []
+  const startupRequests = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname === '/mek-timeline/activation' || pathname === '/timeline/locale') {
+      startupRequests.push({ pathname, language: request.postDataJSON()?.payload })
+    }
+  })
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
     if (message.type() === 'error' && /slot|inject|timeline|dsh-mek-bot/i.test(message.text())) errors.push(message.text().slice(0, 400))
@@ -66,9 +73,13 @@ try {
     assert.deepEqual(errors, [])
     console.log('Official Timeline stayed active, saved a private task, and MEK prompted for a switch.')
   } else if (phase === 'fresh') {
+    const state = await api('state')
+    const chief = state.bots.find(bot => bot.id === state.mainBotId)
+    if (!chief.model) await api('update-bot', { id: chief.id, model: state.defaultModel })
     await send('TIMELINE_SMOKE_PRIVATE')
     await openTimeline()
     await pane.getByText('PRIVATE Timeline item', { exact: true }).waitFor()
+    assert.deepEqual(startupRequests, [{ pathname: '/mek-timeline/activation', language: 'en' }])
     assert.equal(await scene.locator('.mek-timeline-conflict').count(), 0)
     if (output) await pane.screenshot({ path: join(output, 'fresh-embedded.png') })
     await openBundle()

@@ -5922,7 +5922,6 @@ var import_zod6 = require("zod");
 var import_zod5 = require("zod");
 var TIMELINE_CHANNEL = "/timeline";
 var TIMELINE_EDIT = "edit";
-var TIMELINE_LOCALE = "locale";
 var browserLanguageSchema = import_zod5.z.enum(outputLanguages);
 var sessionId = import_zod5.z.string().min(1).max(256).transform((value) => value);
 var editRequestSchema = import_zod5.z.discriminatedUnion("action", [
@@ -6185,33 +6184,54 @@ var inject = [
 function apply(ctx) {
   const connection = ctx.get("connection");
   ctx.effect(() => {
-    const controller = new AbortController();
+    let controller;
     let activation;
+    let sentLanguage;
     let mounted;
     let pending = Promise.resolve();
-    const check = () => {
-      if (connection.state.getSnapshot() !== "connected") return;
+    const sync = () => {
+      const signal = controller?.signal;
+      if (!signal) return;
       pending = pending.then(async () => {
-        if (controller.signal.aborted || connection.state.getSnapshot() !== "connected") return;
-        const result = await connection.rpc.call(TIMELINE_ACTIVATION_CHANNEL, TIMELINE_ACTIVATION_METHOD, null, controller.signal);
-        if (controller.signal.aborted || connection.state.getSnapshot() !== "connected") return;
+        if (signal.aborted) return;
+        const language = appLanguage(ctx.locale.getSnapshot().active);
+        if (sentLanguage !== void 0 && (sentLanguage === language || activation !== "active")) return;
+        const result = await connection.rpc.call(TIMELINE_ACTIVATION_CHANNEL, TIMELINE_ACTIVATION_METHOD, language, signal);
+        if (signal.aborted) return;
         if (!result.ok) throw new Error(result.error.message);
         const next = result.value;
         if (next !== "active" && next !== "official" && next !== "standalone") throw new Error("Unknown MEK Timeline activation state.");
-        if (next === activation) return;
-        await mounted?.dispose();
-        if (controller.signal.aborted) return;
-        mounted = ctx.plugin(next === "active" ? startTimeline : (scope) => showConflict(scope, next));
-        activation = next;
+        if (next !== activation) {
+          const previous = mounted;
+          mounted = void 0;
+          activation = void 0;
+          await previous?.dispose();
+          if (signal.aborted) return;
+          mounted = ctx.plugin(next === "active" ? startTimeline : (scope) => showConflict(scope, next));
+          activation = next;
+        }
+        sentLanguage = language;
       }).catch((error) => {
-        if (!controller.signal.aborted) ctx.logger.warn("Could not check MEK Timeline activation: %s", String(error));
+        if (!signal.aborted) ctx.logger.warn("Could not check MEK Timeline activation: %s", String(error));
       });
     };
-    const stop = connection.state.subscribe(check);
-    check();
+    const syncConnection = () => {
+      if (connection.state.getSnapshot() !== "connected") {
+        controller?.abort();
+        controller = void 0;
+        sentLanguage = void 0;
+      } else if (!controller) {
+        controller = new AbortController();
+        sync();
+      }
+    };
+    const stopConnection = connection.state.subscribe(syncConnection);
+    const stopLocale = ctx.on("locale/change", sync);
+    syncConnection();
     return () => {
-      stop();
-      controller.abort();
+      stopLocale();
+      stopConnection();
+      controller?.abort();
     };
   }, "timeline: check activation");
 }
@@ -6222,28 +6242,6 @@ function startTimeline(ctx) {
   ctx.effect(() => ctx.locale.register("timeline", dictionaries), "timeline: labels");
   const t = ctx.locale.bind("timeline");
   const connection = ctx.get("connection");
-  ctx.effect(() => {
-    const controller = new AbortController();
-    let sent;
-    const sync = () => {
-      if (connection.state.getSnapshot() !== "connected") {
-        sent = void 0;
-        return;
-      }
-      const language = appLanguage(ctx.locale.getSnapshot().active);
-      if (language === sent) return;
-      sent = language;
-      void connection.rpc.call(TIMELINE_CHANNEL, TIMELINE_LOCALE, language, controller.signal).catch(() => void 0);
-    };
-    const stopConnection = connection.state.subscribe(sync);
-    const stopLocale = ctx.locale.subscribe(sync);
-    sync();
-    return () => {
-      stopLocale();
-      stopConnection();
-      controller.abort();
-    };
-  }, "timeline: browser language");
   const sessions = ctx.get("sessions");
   const sidebar = ctx.sidebarRight;
   const isSidebarOpen = (sessionId2) => sidebar.mounted.getSnapshot() === sessionId2 && sidebar.isExpanded() && sidebar.active()?.kind === "timeline";

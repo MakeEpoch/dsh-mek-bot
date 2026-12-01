@@ -32,9 +32,9 @@ import { appLanguage, minuteAt, TIMELINE_CONFIG_ID } from '../policy.ts'
 import { startMinuteClock } from './clock.ts'
 import type { Config } from '../config.ts'
 import { createTaskRequester } from './actions.ts'
-import { TIMELINE_CHANNEL, TIMELINE_LOCALE } from '../protocol.ts'
 import { TIMELINE_ACTIVATION_CHANNEL, TIMELINE_ACTIVATION_METHOD } from '../activation.ts'
 import type { TimelineActivation } from '../activation.ts'
+import type { OutputLanguage } from '../policy.ts'
 import { showConflict } from './Conflict.tsx'
 
 // Leave the conversation visible when the sidebar would take over a narrow window.
@@ -54,31 +54,55 @@ export const inject = [
 export function apply(ctx: Context): void {
   const connection = ctx.get('connection') as ConnectionHandle
   ctx.effect(() => {
-    const controller = new AbortController()
+    let controller: AbortController | undefined
     let activation: TimelineActivation | undefined
+    let sentLanguage: OutputLanguage | undefined
     let mounted: ReturnType<Context['plugin']> | undefined
     let pending = Promise.resolve()
-    const check = () => {
-      if (connection.state.getSnapshot() !== 'connected') return
+    const sync = () => {
+      const signal = controller?.signal
+      if (!signal) return
       pending = pending.then(async () => {
-        if (controller.signal.aborted || connection.state.getSnapshot() !== 'connected') return
-        const result = await connection.rpc.call(TIMELINE_ACTIVATION_CHANNEL, TIMELINE_ACTIVATION_METHOD, null, controller.signal)
-        if (controller.signal.aborted || connection.state.getSnapshot() !== 'connected') return
+        if (signal.aborted) return
+        const language = appLanguage(ctx.locale.getSnapshot().active)
+        if (sentLanguage !== undefined && (sentLanguage === language || activation !== 'active')) return
+        const result = await connection.rpc.call(TIMELINE_ACTIVATION_CHANNEL, TIMELINE_ACTIVATION_METHOD, language, signal)
+        if (signal.aborted) return
         if (!result.ok) throw new Error(result.error.message)
         const next = result.value
         if (next !== 'active' && next !== 'official' && next !== 'standalone') throw new Error('Unknown MEK Timeline activation state.')
-        if (next === activation) return
-        await mounted?.dispose()
-        if (controller.signal.aborted) return
-        mounted = ctx.plugin(next === 'active' ? startTimeline : scope => showConflict(scope, next))
-        activation = next
+        if (next !== activation) {
+          const previous = mounted
+          mounted = undefined
+          activation = undefined
+          await previous?.dispose()
+          if (signal.aborted) return
+          mounted = ctx.plugin(next === 'active' ? startTimeline : scope => showConflict(scope, next))
+          activation = next
+        }
+        sentLanguage = language
       }).catch((error: unknown) => {
-        if (!controller.signal.aborted) ctx.logger.warn('Could not check MEK Timeline activation: %s', String(error))
+        if (!signal.aborted) ctx.logger.warn('Could not check MEK Timeline activation: %s', String(error))
       })
     }
-    const stop = connection.state.subscribe(check)
-    check()
-    return () => { stop(); controller.abort() }
+    const syncConnection = () => {
+      if (connection.state.getSnapshot() !== 'connected') {
+        controller?.abort()
+        controller = undefined
+        sentLanguage = undefined
+      } else if (!controller) {
+        controller = new AbortController()
+        sync()
+      }
+    }
+    const stopConnection = connection.state.subscribe(syncConnection)
+    const stopLocale = ctx.on('locale/change', sync)
+    syncConnection()
+    return () => {
+      stopLocale()
+      stopConnection()
+      controller?.abort()
+    }
   }, 'timeline: check activation')
 }
 
@@ -93,29 +117,6 @@ function startTimeline(ctx: Context): void {
   ctx.effect(() => ctx.locale.register('timeline', dictionaries), 'timeline: labels')
   const t = ctx.locale.bind('timeline')
   const connection = ctx.get('connection') as ConnectionHandle
-  ctx.effect(() => {
-    const controller = new AbortController()
-    let sent: string | undefined
-    const sync = () => {
-      if (connection.state.getSnapshot() !== 'connected') {
-        sent = undefined
-        return
-      }
-      const language = appLanguage(ctx.locale.getSnapshot().active)
-      if (language === sent) return
-      sent = language
-      void connection.rpc.call(TIMELINE_CHANNEL, TIMELINE_LOCALE, language, controller.signal)
-        .catch(() => undefined)
-    }
-    const stopConnection = connection.state.subscribe(sync)
-    const stopLocale = ctx.locale.subscribe(sync)
-    sync()
-    return () => {
-      stopLocale()
-      stopConnection()
-      controller.abort()
-    }
-  }, 'timeline: browser language')
   const sessions = ctx.get('sessions') as ISessions
   const sidebar = ctx.sidebarRight
   const isSidebarOpen = (sessionId: SessionId) =>

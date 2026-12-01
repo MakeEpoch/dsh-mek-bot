@@ -3269,17 +3269,27 @@ var inject = [
 async function apply(ctx, input) {
   const packages = new Set([...ctx.loader.entries()].filter((entry) => !entry.disabled).map((entry) => entry.options.name.replace(/^cordis:/u, "")));
   const activation = packages.has(TIMELINE_CONFLICTS.official) ? "official" : packages.has(TIMELINE_CONFLICTS.standalone) ? "standalone" : "active";
+  let browserLanguage;
   ctx.inject(["connection", "webServer"], (scope) => {
-    scope.connection.rpc.handle(TIMELINE_ACTIVATION_CHANNEL, (method) => {
-      if (method === TIMELINE_ACTIVATION_METHOD) return { ok: true, value: activation };
-      return { ok: false, error: { code: "timeline/unknown-method", message: "Unknown MEK Timeline method.", details: {} } };
+    scope.connection.rpc.handle(TIMELINE_ACTIVATION_CHANNEL, (method, payload, signal, peer) => {
+      if (method !== TIMELINE_ACTIVATION_METHOD) {
+        return { ok: false, error: { code: "timeline/unknown-method", message: "Unknown MEK Timeline method.", details: {} } };
+      }
+      if (activation === "active" && payload != null && peer.principal.kind === "owner") {
+        const language = browserLanguageSchema.safeParse(payload);
+        if (!language.success) {
+          return { ok: false, error: { code: "timeline/invalid-language", message: "Unsupported Timeline language.", details: {} } };
+        }
+        signal.throwIfAborted();
+        browserLanguage = language.data;
+      }
+      return { ok: true, value: activation };
     });
   });
   if (activation !== "active") {
     ctx.logger.info("MEK Timeline is waiting for %s to be disabled. Turn it off, then restart DSH to switch.", TIMELINE_CONFLICTS[activation]);
     return;
   }
-  let browserLanguage;
   const config = liveConfig(input, () => {
     const locale = ctx.get("settings")?.describe({ redactSecrets: true }).find((item) => item.ns === "locale");
     const value = locale?.value;

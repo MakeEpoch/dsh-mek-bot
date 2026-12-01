@@ -39,6 +39,8 @@ Bot 详情中的“当前会话权限”读取 DSH 实际权限；点击“在 D
 
 如果启动时官方 Timeline 正在启用，Bot 的「待办」和组合包详情会提示切换。官方组件继续工作，MEK 延迟加载时间线工具与原生面板。在插件管理器关闭官方 Timeline 后重启 DSH，即可在 Bot 内查看已有任务树。
 
+Web 连接建立或恢复时，内嵌 Timeline 用一次请求检查激活状态，并同步用于任务树和报告的界面语言。连接期间，界面语言实际切换时才再次同步。
+
 也可以在当前 profile 的 `cordis.patch.yml` 切换，默认 Web profile 对应 `<DSH_HOME>/profiles/web/cordis.patch.yml`。如需沿用配置，复制官方 Timeline 的完整 `config` 到 `mek-timeline`。
 
 ```yaml

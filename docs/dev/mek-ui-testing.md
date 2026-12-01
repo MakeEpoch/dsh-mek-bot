@@ -748,3 +748,9 @@ Bot `30545e8`、WechatPad `0259900` 已快进并推送各自 MakeEpoch main。�
 - 普通侧栏和 Bot 面板各观察 21 秒，只建立一次 `GET /api/mek/events`，打开 Bot 面板通过订阅变更加入 `bot.team`。两阶段均有 0 次微信侧栏 `conversations.list` POST 和 0 次 Bot `state` POST，全程无旧 `/api/bot/feed`。模拟微信新会话出现在侧栏，调用改名后标签实时更新。第二个可见标签页使用缓存快照，第一标签关闭后接管连接。Bot 派工和群回复冒烟通过。
 - 复验时先按本页隔离安装步骤安装公共事件、Bot 和 WechatPad 的归档。用 `node dev/mek-shared-events-provider.mjs "$BOT_UI_HOME" 34786` 启动模拟 OneBot。在独立 DSH 的 patch 中启用 WechatPad 的 Pad 连接，将地址设为 `http://127.0.0.1:34786`，wxid 设为 `fixture-pad`，token 设为 `fixture-only`，私聊策略设为 `open`。用本地 mock 模型启动测试 Web 后，执行 `node dev/mek-shared-events-ui.mjs "$BOT_UI_HOME" <Web端口> 34786`。
 - 2026-12-01 11:29:27（北京时间）三个候选包装入正式 DSH Web profile。正式归档 SHA-256 前缀为 `b03a3b4ad7d68be6f`（公共服务，应随版本交付安装规范）、`c5fdbfe44f3d91b9`（Bot）、`2d0d6cd9c136550e`（WechatPad）。核对 193 个打包文件、三个生效配置条目及其他依赖锁定项。重启后服务为 `active/running`，自动重启次数为 0，未认证访问按预期返回 401。正式登录后的浏览器流量待用户验收。
+
+### 2026-12-01 Timeline 启动请求合并
+
+- 隔离 DSH `0.2.3-alpha.3`、Node `24.14.1`、Chrome `158.0.8127.88`。用 `dsh plugin --profile web add -w` 安装候选包 `ae441a976b7676f4`，核对安装端的 Timeline Host 和浏览器产物。刷新、重启后自动重连、随后手动刷新各有一次成功的激活 POST 和零次独立语言 POST。`dev/mek-timeline-ui.mjs` 确认激活请求携带浏览器语言，并用本地模拟模型创建和读取私聊任务树。
+- 默认 DSH 和安装 MEK 的隔离 profile 刷新时均有多次模型目录、设置、凭据和 Agent 预设读取。启用线上同版本的 MEK 插件组合后，首次点击 Bot 的 20 秒内有一次共享 SSE 订阅更新和一次 Bot 聊天历史读取，未观察到线上附件中持续出现的模型、设置和凭据请求。线上循环的触发事件未捕获。
+- 单元测试 1919 通过、2 跳过，生成一致性和 lint 检查通过。候选包尚未部署到正式环境。
