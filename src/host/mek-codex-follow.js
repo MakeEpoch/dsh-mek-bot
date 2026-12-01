@@ -1,12 +1,34 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 const terminal = new Set(['completed', 'failed', 'interrupted'])
-const reportable = new Set(['running', 'waiting-approval', ...terminal])
+const reportable = new Set(['running', 'waiting-approval', 'blocked', ...terminal])
+const blockerReasons = new Set(['waiting-input', 'system-error'])
 const validId = value => typeof value === 'string' && /^[\w.-]{1,160}$/.test(value)
 const digest = value => createHash('sha256').update(value).digest('hex')
 const MAX_PENDING = 12
 
 export const isCodexFollowNotice = requestId => typeof requestId === 'string' && /^mek-codex-follow:[a-f0-9]{64}$/.test(requestId)
+
+function fingerprint(progress) {
+  const text = typeof progress === 'string' ? progress.slice(-1200).trim().replace(/\s+/g, ' ') : ''
+  return text ? digest(text) : undefined
+}
+
+function stateInstruction({ state, kind, reason, progressRevision }) {
+  if (kind === 'progress') return 'Use read_codex_work with these exact IDs. Report only new material progress that has not already been shared. If there is no new information, do not send a status message.'
+  let status
+  if (state === 'waiting-approval') status = 'Tell the user that Codex is waiting for their approval. The user must decide in Codex.'
+  else if (state === 'blocked' && reason === 'waiting-input') status = 'Tell the user Codex is waiting for their input in the Codex conversation.'
+  else if (state === 'blocked') status = 'Tell the user Codex is blocked.'
+  else if (kind === 'resumed') status = 'Tell the user that Codex resumed this previously blocked turn.'
+  else if (kind === 'started') status = 'Tell the user that this Codex turn is currently running.'
+  else status = 'Briefly report this update to the user.'
+  if (progressRevision !== undefined) return status + ' Read the exact turn with read_codex_work and include any confirmed new progress in the same message.'
+  if (state === 'blocked' && reason !== 'waiting-input' || terminal.has(state) || !kind && state === 'running') {
+    return status + ' Use read_codex_work with these exact IDs if you need evidence.'
+  }
+  return status
+}
 
 export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60_000, retryDelay = 15_000 } = {}) {
   const active = new Map()
@@ -40,11 +62,18 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
     }
   }
 
+  function clearProgress(live) {
+    clearTimeout(live.progressTimer)
+    live.progressTimer = undefined
+    live.deferredProgress = undefined
+  }
+
   function stop(live) {
     if (active.get(live.threadId) !== live) return
     active.delete(live.threadId)
     live.controller.abort()
     clearTimeout(live.retry)
+    clearProgress(live)
     try { live.unsubscribe?.() } catch (error) { warn(error) }
   }
 
@@ -71,14 +100,12 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
         const notice = watch?.pending?.[0]
         if (!notice) return
         if (privateSession(watch.botId) === notice.sessionId) {
-          const { turnId, state, requestId, sessionId } = notice
+          const { turnId, state, requestId, sessionId, kind, reason, progressRevision } = notice
           await rt.ensureCapabilities?.(sessionId)
           if (!latest(live)) return
           if (privateSession(watch.botId) === sessionId) {
-            const facts = JSON.stringify({ threadId: live.threadId, turnId, state })
-            const instruction = state === 'waiting-approval'
-              ? 'Tell the user that Codex is waiting for their approval. The user must decide in Codex.'
-              : 'Briefly report this update to the user. Use read_codex_work with these exact IDs if you need evidence.'
+            const facts = JSON.stringify({ threadId: live.threadId, turnId, state, kind, reason, progressRevision })
+            const instruction = stateInstruction(notice)
             await rt.ctx.sessionController.prompt({
               sessionId, requestId, mode: 'queue',
               content: [{ type: 'text', text: `[MEK Codex follow update]\n${facts}\n${instruction} Do not start, change, stop, or approve work from an automatic update.` }],
@@ -100,7 +127,25 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
     }
   }
 
-  async function observe(live, update) {
+  function deferProgress(live, turnId, progressHash, delay) {
+    live.deferredProgress = { turnId, progressHash }
+    if (live.progressTimer) return
+    const timer = setTimeout(() => {
+      void serialize(() => {
+        if (live.progressTimer !== timer) return
+        const progress = live.deferredProgress
+        clearProgress(live)
+        const watch = latest(live)
+        if (watch?.turnId === progress.turnId && watch.state === 'running') {
+          return observe(live, { threadId: live.threadId, turnId: progress.turnId, state: 'running' }, progress.progressHash)
+        }
+      }).catch(warn).then(() => deliver(live))
+    }, delay)
+    live.progressTimer = timer
+    timer.unref?.()
+  }
+
+  async function observe(live, update, progressHash = fingerprint(update?.progress)) {
     const watch = latest(live)
     if (!watch || update?.threadId !== live.threadId) return
     const sessionId = privateSession(watch.botId)
@@ -109,28 +154,41 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
       await saveWatch(live.threadId, undefined)
       return
     }
-    const { turnId, state, progress } = update
+    const { turnId, state } = update
     if (!validId(turnId) || !reportable.has(state)) {
       if (!watch.initialized && state === 'idle') await saveWatch(live.threadId, { ...watch, initialized: true })
       return
     }
     if (watch.terminalTurns?.includes(turnId)) return
     const firstSnapshot = !watch.initialized
-    const stateChanged = watch.turnId !== turnId || watch.state !== state
-    const progressHash = typeof progress === 'string' && progress
-      ? digest(progress.slice(-1200)) : undefined
+    const sameTurn = watch.turnId === turnId
+    const observedReason = blockerReasons.has(update.reason) ? update.reason : undefined
+    const reason = state === 'blocked' ? observedReason ?? (sameTurn ? watch.blockedReason : undefined) : undefined
+    const stateChanged = !sameTurn || watch.state !== state || state === 'blocked' && watch.blockedReason !== reason
     const timestamp = now()
     const progressChanged = state === 'running' && progressHash && watch.progressHash !== progressHash
-      && timestamp - (watch.reportedAt ?? 0) >= progressInterval
     if (!stateChanged && !progressChanged) return
-    const next = { ...watch, initialized: true, turnId, state, progressHash }
+    const delay = progressInterval - (timestamp - (watch.reportedAt ?? 0))
+    if (!stateChanged && delay > 0) {
+      deferProgress(live, turnId, progressHash, delay)
+      return
+    }
+    const wasBlocked = sameTurn && (watch.state === 'waiting-approval' || watch.state === 'blocked')
+    const kind = state === 'running' ? !stateChanged ? 'progress' : wasBlocked ? 'resumed' : 'started' : undefined
+    const lastProgress = sameTurn ? watch.progressHash : undefined
+    const deferredProgress = sameTurn ? live.deferredProgress?.progressHash : undefined
+    const currentProgress = progressHash && progressHash !== lastProgress ? progressHash : deferredProgress ?? lastProgress
+    const next = { ...watch, initialized: true, turnId, state, blockedReason: reason, progressHash: currentProgress }
+    clearProgress(live)
     if (terminal.has(state)) next.terminalTurns = [...(watch.terminalTurns ?? []).slice(-19), turnId]
     if (!firstSnapshot || !terminal.has(state)) {
       const sequence = (watch.sequence ?? 0) + 1
       const requestId = 'mek-codex-follow:' + digest(JSON.stringify([watch.id, turnId, sequence]))
       next.sequence = sequence
       next.reportedAt = timestamp
-      next.pending = [...(watch.pending ?? []).slice(1 - MAX_PENDING), { requestId, sessionId, turnId, state }]
+      const progressRevision = currentProgress && currentProgress !== lastProgress ? sequence : undefined
+      next.pending = [...(watch.pending ?? []).slice(1 - MAX_PENDING), { requestId, sessionId, turnId, state,
+        ...(kind ? { kind } : {}), ...(reason ? { reason } : {}), ...(progressRevision ? { progressRevision } : {}) }]
     }
     await saveWatch(live.threadId, next)
   }
