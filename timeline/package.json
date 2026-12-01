@@ -1,6 +1,6 @@
 {
   "name": "dsh-mek-bot-timeline",
-  "version": "0.2.20",
+  "version": "0.2.21",
   "description": "Task trees and progress reports for MEK Bot chats and groups.",
   "type": "module",
   "license": "MIT",
