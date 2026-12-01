@@ -5,8 +5,13 @@
 // with a runtime that has no such array (unit fixtures, and the admission test), so it
 // falls back to a step-time admission condition on `ctx.tools.register`. Ordinary DSH
 // conversations never receive a team tool either way.
-export function registerTeamTool(rt, definition) {
-  if (Array.isArray(rt.teamTools)) { rt.teamTools.push(definition); return definition }
+export function registerTeamTool(rt, definition, options) {
+  if (Array.isArray(rt.teamTools)) {
+    rt.teamTools.push(definition)
+    if (options) (rt.teamToolOptions ??= new Map()).set(definition.name, options)
+    return definition
+  }
+  if (options) return rt.ctx.tools.register(definition, options)
   return rt.ctx.tools.register(definition, rt.config?.isolateTools ? {
     when: async ({ agent, signal }) => {
       signal.throwIfAborted()

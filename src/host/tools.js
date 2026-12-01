@@ -864,7 +864,7 @@ export function install(rt) {
     const held = scoped.get(id)
     if (held === undefined) return
     scoped.delete(id)
-    for (const dispose of [...held.disposers, ...(held.liftCodexMask ? [held.liftCodexMask] : [])]) {
+    for (const dispose of [...held.disposers, ...(held.optionalTools?.values() ?? []), ...(held.liftCodexMask ? [held.liftCodexMask] : [])]) {
       try {
         dispose()
       } catch (error) {
@@ -912,12 +912,27 @@ export function install(rt) {
     held ??= { relay: relayOnly, restricted: false, filtered: false, disposers: [], unlisted: new Set() }
     const added = held.added ??= new Set()
     const missed = held.missed ??= new Set()
+    const optional = held.optionalTools ??= new Map()
     const failed = []
     for (const def of rt.teamTools) {
-      if ((relayOnly && def.name !== 'group_relay') || added.has(def.name)) continue
+      if (relayOnly && def.name !== 'group_relay') continue
       try {
-        const dispose = agent.ctx.tools.register(def)
-        if (typeof dispose === 'function') held.disposers.push(dispose)
+        const options = rt.teamToolOptions?.get(def.name)
+        if (options && !options.when({ agent })) {
+          if (optional.has(def.name)) {
+            optional.get(def.name)()
+            optional.delete(def.name)
+            added.delete(def.name)
+            held.unlisted.delete(def.name)
+          }
+          continue
+        }
+        if (added.has(def.name)) continue
+        const dispose = options ? agent.ctx.tools.register(def, options) : agent.ctx.tools.register(def)
+        if (typeof dispose === 'function') {
+          if (options) optional.set(def.name, dispose)
+          else held.disposers.push(dispose)
+        }
         added.add(def.name)
         held.unlisted.add(def.name)
       } catch (error) {

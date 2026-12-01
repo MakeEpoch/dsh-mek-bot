@@ -136,6 +136,12 @@ DSH remains the clock owner. The optional schedule adapter uses public durable d
 
 The native entry provides `mekBotBridge` v1 using public Cordis service registration. WechatPad owns connections, access control and versioned chat bindings; the Bot plugin owns identity validation, current parts, queue admission and visible-message filtering. Only Main Bots and existing groups are eligible. No upstream IM runner is installed. Native task coordination skips upstream goal runtime/skills and keeps one task ledger, while reusing the upstream state-free interaction ideas. See the [integration design](plans/2026-11-05-upstream-and-wechatpad.md).
 
+### 继续已有 Codex 会话
+
+在同一个 DSH Web profile 启用 MEK Codex 和 MEK Bot，主 Bot 的当前私聊就可以查找或创建 Codex 会话、读取历史、派工、排队、追加和停止。微信仍使用原有主 Bot 私聊关联。Bot 按工具准备时可用的 `mekCodexBridge` v1 操作显示工具，Codex Host 以原会话的 `threadId` 执行。两个插件均能独立加载。
+
+派工工具返回包含 `requestId` 与 `turnId` 的回执。Bot 可以按轮次查状态和结果。发送结果不明时保留状态，审批由使用者在 Codex 中处理。
+
 ## WeChat target settings (0.2.9)
 
 The native details settings render an optional link editor supplied by `dsh-mek-im-base`. `wechatBotLinks` v1 provides credential-free target views and revisioned updates; Bot resolves stable Main Bot/group identity before forwarding. Optional service references are obtained and released in the injected scope. Transport availability, account login and policy states remain distinct from plugin absence/version mismatch. The IM base owns discovery and persistence; the native client never reads account credentials or reply context tokens. WechatPad enriches existing group candidates with cached group names; the Bot client keeps the chat ID as the binding key and displays it alongside the name to distinguish duplicates.
