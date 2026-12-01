@@ -15,7 +15,7 @@ const browser = await chromium.launch({ executablePath: process.env.DSH_TEST_CHR
 const traffic = [], errors = []
 const pathOf = request => new URL(request.url()).pathname
 const feeds = () => traffic.filter(row => row.path === '/api/mek/events' && row.method === 'GET')
-const lists = () => traffic.filter(row => row.path === '/api/dsh-wechatpad' && row.payload?.payload?.method === 'conversations.list')
+const lists = () => traffic.filter(row => row.path === '/api/dsh-mek-im-base' && row.payload?.payload?.method === 'conversations.list')
 const states = () => traffic.filter(row => row.path === '/api/bot' && row.payload?.endpoint === 'state')
 const topicChanges = () => traffic.filter(row => row.path === '/api/mek/events' && row.method === 'POST')
 const until = async (condition, message) => {
@@ -29,7 +29,7 @@ const listen = (page, tab) => {
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', request => {
     const path = pathOf(request)
-    if (!['/api/mek/events', '/api/bot/feed', '/api/bot', '/api/dsh-wechatpad'].includes(path)) return
+    if (!['/api/mek/events', '/api/bot/feed', '/api/bot', '/api/dsh-mek-im-base'].includes(path)) return
     traffic.push({ tab, path, method: request.method(), payload: request.postDataJSON(),
       topics: new URL(request.url()).searchParams.getAll('topic'), request })
   })
@@ -62,8 +62,8 @@ try {
   await group.waitFor({ timeout: 20_000 })
   const renamed = '共享事件验收分组'
   const payload = { method: 'conversations.renameGroup', payload: { groupKey: JSON.stringify(['pad', 'fixture-peer-1']), name: renamed } }
-  const rename = await page.request.post(`${base}/api/dsh-wechatpad`, { data: {
-    type: 'client-request', rpcId: 'shared-events-rename', method: 'dsh-wechatpad', payload,
+  const rename = await page.request.post(`${base}/api/dsh-mek-im-base`, { data: {
+    type: 'client-request', rpcId: 'shared-events-rename', method: 'dsh-mek-im-base', payload,
   } })
   assert.ok((await rename.json()).result.ok)
   await page.locator('.wxp-peer-heading').filter({ hasText: renamed }).waitFor()

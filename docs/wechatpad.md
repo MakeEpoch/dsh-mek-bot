@@ -1,5 +1,10 @@
 # WechatPad 与微信接入
 
+微信通过 `dsh-mek-im-base` 接入。给同一 DSH profile 安装
+`dsh-mek-im-wechatpad` 或 `dsh-mek-im-ilink` 即可选择对应连接，两种也可同时使用。
+Bot 通过共享的 `wechatBotLinks` v1 服务管理关联。
+
+
 通过可选的 WechatPad 服务，把微信会话接到 DSH 中已有的主 Bot 或 Bot 群。
 
 ## 关联会话与回传附件

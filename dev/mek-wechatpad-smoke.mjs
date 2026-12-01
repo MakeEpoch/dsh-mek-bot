@@ -45,14 +45,14 @@ await until(sent => sent.some(row => row.chatId === 'fixture@chatroom' && row.te
 let records
 for (let n = 0; n < 120; n++) { records = await api('room-chat', { roomId: group.id }); if (records.items.some(item => item.kind === 'group')) break; await delay(250) }
 assert.ok(records.items.some(item => item.kind === 'group'), 'the settled linked group keeps its durable native transcript')
-const before = await post('dsh-wechatpad', { type: 'client-request', rpcId: 'fixture-list-1', method: 'dsh-wechatpad', payload: { method: 'conversations.list', payload: {} } })
-const originalView = await post('dsh-wechatpad', { type: 'client-request', rpcId: 'fixture-view', method: 'dsh-wechatpad', payload: { method: 'bot-links.get', payload: {} } })
+const before = await post('dsh-mek-im-base', { type: 'client-request', rpcId: 'fixture-list-1', method: 'dsh-mek-im-base', payload: { method: 'conversations.list', payload: {} } })
+const originalView = await post('dsh-mek-im-base', { type: 'client-request', rpcId: 'fixture-view', method: 'dsh-mek-im-base', payload: { method: 'bot-links.get', payload: {} } })
 assert.equal(originalView.result.value.available, true, 'the original settings context resolves the optional bridge')
 assert.equal(before.result.value.items.length, 0, 'bindings do not claim Bot Sessions as ordinary WeChat conversations')
 await api('delete-room', { id: group.id })
 const count = (await probe('sent')).length
 await probe('receive', message('fixture@chatroom', 'Deleted target must not fall back', true))
 await until(sent => sent.length > count)
-const after = await post('dsh-wechatpad', { type: 'client-request', rpcId: 'fixture-list-2', method: 'dsh-wechatpad', payload: { method: 'conversations.list', payload: {} } })
+const after = await post('dsh-mek-im-base', { type: 'client-request', rpcId: 'fixture-list-2', method: 'dsh-mek-im-base', payload: { method: 'conversations.list', payload: {} } })
 assert.equal(after.result.value.items.length, 0)
 console.log('PASS: actual DSH plugins → Main Bot/private and group/group routing → named member replies → ordinary-Bot rejection → deleted-target refusal, with no fallback Session.')

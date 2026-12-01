@@ -10,9 +10,9 @@ export function apply(ctx) {
   const handlers = {}, sent = [], events = []
   ctx.on('session/event', (session, event) => { if (['turn/start', 'turn/end'].includes(event.type)) events.push({ sessionId: session.id, type: event.type, turn: event.data?.turn, reason: event.data?.reason?.kind, cause: event.data?.reason?.reason?.kind, at: Date.now() }) }, { global: true })
   const config = { enabled: true, enabledProviders: ['pad', 'weixin'], provider: 'pad', dmPolicy: 'open', groupPolicy: 'open', groupRequireMention: true, wxid: 'fixture-account', token: 'fixture-only', baseUrl: 'http://127.0.0.1:8798' }
-  const ready = import(pathToFileURL(require.resolve('dsh-mek-wechatpad/host/wechatpad-service.js')).href).then(async ({ WechatPadService }) => {
+  const ready = import(pathToFileURL(require.resolve('dsh-mek-im-base/host/im-service.js')).href).then(async ({ ImService }) => {
     const fixtureCtx = { connection: ctx.connection, typertGateway: ctx.typertGateway, on: ctx.on.bind(ctx), inject: ctx.inject.bind(ctx), effect: ctx.effect.bind(ctx), get: name => ['settings', 'configEditor'].includes(name) ? undefined : ctx.get(name) }
-    const service = new WechatPadService({ ctx: fixtureCtx, config, logger: () => {},
+    const service = new ImService({ ctx: fixtureCtx, config, logger: () => {},
       createConnection: async cfg => ({ id: cfg.provider, label: 'Fixture ' + cfg.provider, capabilities: {},
         async start(value) { handlers[cfg.provider] = value; value.onState({ phase: 'connected' }) }, async stop() {},
         async groupNames(ids) {

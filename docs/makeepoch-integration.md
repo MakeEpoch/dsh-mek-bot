@@ -138,7 +138,7 @@ The native entry provides `mekBotBridge` v1 using public Cordis service registra
 
 ## WeChat target settings (0.2.9)
 
-The native details settings render an optional WechatPad-owned link editor. `wechatBotLinks` v1 provides credential-free target views and revisioned updates; Bot resolves stable Main Bot/group identity before forwarding. Optional service references are obtained and released in the injected scope. Transport availability, account login and policy states remain distinct from plugin absence/version mismatch. WechatPad owns discovery and persistence; the native client never reads account credentials or reply context tokens. WechatPad enriches existing group candidates with cached group names; the Bot client keeps the chat ID as the binding key and displays it alongside the name to distinguish duplicates.
+The native details settings render an optional link editor supplied by `dsh-mek-im-base`. `wechatBotLinks` v1 provides credential-free target views and revisioned updates; Bot resolves stable Main Bot/group identity before forwarding. Optional service references are obtained and released in the injected scope. Transport availability, account login and policy states remain distinct from plugin absence/version mismatch. The IM base owns discovery and persistence; the native client never reads account credentials or reply context tokens. WechatPad enriches existing group candidates with cached group names; the Bot client keeps the chat ID as the binding key and displays it alongside the name to distinguish duplicates.
 
 
 原生 Bot 私聊和群聊的消息队列复用 DSH 收件箱投影。连续有用户消息排队 500ms 后，输入框内显示计数，点击展开浮层；队列清空即隐藏。切换会话或会话段时释放旧订阅。浮层沿用宿主的介入和移除操作。

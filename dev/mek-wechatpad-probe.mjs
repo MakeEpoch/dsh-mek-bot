@@ -9,9 +9,9 @@ export function apply(ctx) {
   const require = createRequire(pathToFileURL(join(home, 'profiles/web/package.json')))
   let handlers
   const sent = []
-  const ready = import(pathToFileURL(require.resolve('dsh-mek-wechatpad/host/wechatpad-service.js')).href).then(async ({ WechatPadService }) => {
+  const ready = import(pathToFileURL(require.resolve('dsh-mek-im-base/host/im-service.js')).href).then(async ({ ImService }) => {
     const fixtureCtx = { connection: ctx.connection, typertGateway: ctx.typertGateway, on: ctx.on.bind(ctx), inject: ctx.inject.bind(ctx), effect: ctx.effect.bind(ctx), get: name => ['settings', 'configEditor'].includes(name) ? undefined : ctx.get(name) }
-    const service = new WechatPadService({ ctx: fixtureCtx, config: { enabled: true, enabledProviders: ['pad'], provider: 'pad', dmPolicy: 'open', groupPolicy: 'open', groupRequireMention: true, wxid: 'fixture-bot', token: 'fixture-only', baseUrl: 'http://127.0.0.1:8798' },
+    const service = new ImService({ ctx: fixtureCtx, config: { enabled: true, enabledProviders: ['pad'], provider: 'pad', dmPolicy: 'open', groupPolicy: 'open', groupRequireMention: true, wxid: 'fixture-bot', token: 'fixture-only', baseUrl: 'http://127.0.0.1:8798' },
       logger: () => {}, createConnection: async () => ({ id: 'pad', label: 'Isolated fixture', capabilities: {},
         async start(value) { handlers = value; value.onState({ phase: 'connected' }) }, async stop() {}, async test() { return { ok: true } },
         async send(message) { sent.push({ chatId: message.chatId, text: message.text }); return { ok: true, delivered: 1 } },
