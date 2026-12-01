@@ -7,11 +7,13 @@ import { createSource } from '../sources.js'
 import { sceneRoot } from './dom.js'
 import { rememberPanel } from './navigation.js'
 import { createNativeTasks } from './native-tasks.jsx'
+import { configureFeed } from './feed.js'
 
 export const inject = ['slots', 'layout', 'sessions', 'uiWorkspace']
 const PANEL = 'mek-bot'
 
 export function apply(ctx) {
+  configureFeed(ctx)
   const requests = createSource(null)
   const nativeTasks = createNativeTasks(ctx)
   const teamState = createTeamState(createLocale(globalThis.navigator?.language ?? 'en').getLocale().active)

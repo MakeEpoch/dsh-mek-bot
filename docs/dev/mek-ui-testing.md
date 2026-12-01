@@ -741,3 +741,9 @@ Bot `30545e8`、WechatPad `0259900` 已快进并推送各自 MakeEpoch main。�
 - 主动阻断 SSE 后只补读一次 `state`。恢复后收到完整快照，下一次修改继续用增量推送。回归覆盖静默断线、跨标签升级共享连接、迟到订阅者、空闲恢复和取消请求。全量 1919 通过、2 跳过，生成一致性、lint 和隔离 DSH 派工及群聊冒烟通过。
 - 2026-11-30 16:00（北京时间）在正式 DSH 部署 `55d5141c` 对应候选包。重启前连续 20 秒确认 Bot 运行回合、待投递和待审批为 0。安装后核对包内 113 个文件及其他插件的依赖锁定项，服务为 `active/running`，自动重启次数为 0。
 - Chrome 通过正式域名打开 Bot，仅建立一条状态 SSE 并收到 239,661 字节的首帧。随后 16 秒内 `state` POST 为 0，有一次聊天历史读取。普通页和切出 Bot 后均未观察到 Bot 请求。
+
+### 2026-12-01 MEK 公共 SSE
+
+- 隔离 DSH `0.2.3-alpha.3`、Node `24.14.1`、Chrome `158.0.8127.88`，使用模拟模型与模拟 OneBot。三份候选归档一次安装到独立 Web profile，核对安装端浏览器文件与构建产物相同。共享服务、Bot、WechatPad 的实测归档 SHA-256 前缀分别为 `0c15d09a224695e4`、`c5fdbfe44f3d91b9`、`2d0d6cd9c136550e`。
+- 普通侧栏和 Bot 面板各观察 21 秒，只建立一次 `GET /api/mek/events`，打开 Bot 面板通过订阅变更加入 `bot.team`。两阶段均有 0 次微信侧栏 `conversations.list` POST 和 0 次 Bot `state` POST，全程无旧 `/api/bot/feed`。模拟微信新会话出现在侧栏，调用改名后标签实时更新。第二个可见标签页使用缓存快照，第一标签关闭后接管连接。Bot 派工和群回复冒烟通过。
+- 复验时先按本页隔离安装步骤安装公共事件、Bot 和 WechatPad 的归档。用 `node dev/mek-shared-events-provider.mjs "$BOT_UI_HOME" 34786` 启动模拟 OneBot。在独立 DSH 的 patch 中启用 WechatPad 的 Pad 连接，将地址设为 `http://127.0.0.1:34786`，wxid 设为 `fixture-pad`，token 设为 `fixture-only`，私聊策略设为 `open`。用本地 mock 模型启动测试 Web 后，执行 `node dev/mek-shared-events-ui.mjs "$BOT_UI_HOME" <Web端口> 34786`。

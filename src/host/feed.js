@@ -20,30 +20,29 @@ const MAX_QUEUED = 512
 export function install(rt) {
   const { ctx, state } = rt
   const encoder = new TextEncoder()
-  /** @type {Set<ReadableStreamDefaultController<Uint8Array>>} */
   const clients = new Set()
+  const legacy = new Map()
   const send = (controller, chunk) => {
     if ((controller.desiredSize ?? 0) < -MAX_QUEUED) {
-      leave(controller)
+      legacy.get(controller)?.()
       return
     }
-    try { controller.enqueue(chunk) } catch { leave(controller) }
+    try { controller.enqueue(chunk) } catch { legacy.get(controller)?.() }
   }
   const frame = (event, data) => encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   const publish = (event, data) => {
-    const chunk = frame(event, data)
-    for (const controller of clients) send(controller, chunk)
+    for (const client of clients) client(event, data)
   }
-  const team = createStateFeed(() => rt.readNativeTeam(), (controller, event, value) => send(controller, frame(event, value)),
+  const team = createStateFeed(() => rt.readNativeTeam(), (client, event, value) => client(event, value),
     error => rt.warn('mek-bot: preparing feed state failed: %s', error))
   let lastNotices
   const publishNotices = () => {
     if (!rt.mekNoticeView || clients.size === 0) return
-    const json = JSON.stringify(rt.mekNoticeView())
+    const notices = rt.mekNoticeView()
+    const json = JSON.stringify(notices)
     if (lastNotices === json) return
     lastNotices = json
-    const chunk = encoder.encode(`event: notices\ndata: ${json}\n\n`)
-    for (const controller of clients) send(controller, chunk)
+    publish('notices', notices)
   }
 
   rt.stateSaved = () => {
@@ -95,12 +94,40 @@ export function install(rt) {
     }
   })
 
-  const leave = (controller) => {
-    clients.delete(controller)
-    team.remove(controller)
-    if (clients.size === 0) writing.clear()
-    try { controller.close() } catch { /* already closed or errored */ }
+  const openEvents = (client) => {
+    const notices = rt.mekNoticeView?.()
+    if (notices && clients.size === 0) lastNotices = JSON.stringify(notices)
+    clients.add(client)
+    client('hello', { revision: state.revision, notices })
+    return () => {
+      clients.delete(client)
+      if (clients.size === 0) writing.clear()
+    }
   }
+
+  if (rt.config?.coordinateTasks) ctx.inject?.(['mekEvents'], scope => {
+    const events = scope.get('mekEvents')
+    if (events?.version !== 1) return
+    scope.effect(() => events.register('bot.events', async (output, { signal }) => {
+      await rt.load()
+      if (signal.aborted) return
+      return openEvents((event, value) => {
+        if (event === 'hello' || event === 'notices') output.snapshot(event, value)
+        else output.emit(event, value)
+      })
+    }), 'ds-bot: MEK event topic')
+    scope.effect(() => events.register('bot.team', async (output, { locale, signal }) => {
+      await rt.load()
+      if (signal.aborted) return
+      rt.setUiLocale(locale)
+      const client = (event, value) => {
+        if (event === 'team-state') output.snapshot(event, value)
+        else output.patch('team-state', event, value)
+      }
+      team.add(client)
+      return () => team.remove(client)
+    }), 'ds-bot: MEK team topic')
+  })
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: FEED_ROUTE,
@@ -111,33 +138,38 @@ export function install(rt) {
       const query = new URL(request.url).searchParams
       const wantsTeam = rt.mekNoticeView && query.get('state') === '1'
       if (wantsTeam) rt.setUiLocale(query.get('locale'))
-      let controller
+      let release
       const body = new ReadableStream({
         start(own) {
-          controller = own
-          const notices = rt.mekNoticeView?.()
-          if (notices && clients.size === 0) lastNotices = JSON.stringify(notices)
-          clients.add(own)
-          send(own, frame('hello', { revision: state.revision, notices }))
-          if (wantsTeam) team.add(own)
+          const client = (event, value) => send(own, frame(event, value))
+          const stopEvents = openEvents(client)
+          if (wantsTeam) team.add(client)
+          release = () => {
+            if (!legacy.delete(own)) return
+            request.signal.removeEventListener('abort', release)
+            stopEvents()
+            team.remove(client)
+            try { own.close() } catch { /* already closed or errored */ }
+          }
+          legacy.set(own, release)
         },
-        cancel() { leave(controller) },
+        cancel() { release() },
       })
-      if (request.signal.aborted) leave(controller)
-      else request.signal.addEventListener('abort', () => leave(controller), { once: true })
+      if (request.signal.aborted) release()
+      else request.signal.addEventListener('abort', release, { once: true })
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } })
     },
   }), 'ds-bot: live feed route')
 
   ctx.effect(() => {
     const keepalive = setInterval(() => {
-      if (clients.size > 0) for (const controller of clients) send(controller, encoder.encode(': keepalive\n\n'))
+      for (const controller of legacy.keys()) send(controller, encoder.encode(': keepalive\n\n'))
     }, KEEPALIVE_MS)
     keepalive.unref?.()
     return () => {
       clearInterval(keepalive)
       clearTimeout(liveTimer)
-      for (const controller of clients) leave(controller)
+      for (const release of legacy.values()) release()
     }
   }, 'ds-bot: live feed')
 }

@@ -9485,6 +9485,7 @@ function openFeed(onEvent, { state = false } = {}) {
 var listeners2 = /* @__PURE__ */ new Map();
 var connection = null;
 var latestNotices, latestTeam;
+var shared;
 var wantsState = () => [...listeners2.values()].includes(true);
 var teamEvent = (event) => event === "team-state" || event === "team-patch";
 function transport(emit) {
@@ -9590,6 +9591,24 @@ function notify(listener, event, data) {
     console.warn("[dsh-mek-bot] feed listener", error);
   }
 }
+function connectShared(events, emit) {
+  const stopEvents = events.subscribe("bot.events", emit);
+  let stopTeam;
+  return {
+    update() {
+      if (wantsState()) stopTeam ??= events.subscribe("bot.team", emit);
+      else if (stopTeam) {
+        stopTeam();
+        stopTeam = void 0;
+        latestTeam = void 0;
+      }
+    },
+    close() {
+      stopTeam?.();
+      stopEvents();
+    }
+  };
+}
 function publish(event, data) {
   if (event === "hello") {
     latestNotices = data.notices;
@@ -9602,13 +9621,33 @@ function publish(event, data) {
 }
 function followVisibility() {
   if (listeners2.size > 0 && !globalThis.document.hidden) {
-    connection ??= connectVisible(publish);
+    connection ??= shared ? connectShared(shared, publish) : connectVisible(publish);
     connection.update();
-  } else if (connection) {
-    connection.close();
+  } else {
+    connection?.close();
     connection = null;
     latestNotices = latestTeam = void 0;
   }
+}
+function configureFeed(ctx) {
+  const select = (value) => {
+    if (shared === value) return;
+    connection?.close();
+    connection = null;
+    shared = value;
+    publish("lost", {});
+    followVisibility();
+  };
+  const initial = ctx.get?.("mekEvents");
+  select(initial?.version === 1 ? initial : void 0);
+  ctx.inject?.(["mekEvents"], (scope) => {
+    const events = scope.get("mekEvents");
+    if (events?.version !== 1) return;
+    scope.effect(() => {
+      select(events);
+      return () => select(void 0);
+    }, "ds-bot: shared MEK events");
+  });
 }
 function openFeed2(onEvent, { state = false } = {}) {
   let receivedHello = false;
@@ -11558,14 +11597,14 @@ var FOLDER_CSS = `
 // src/client/schedules.js
 var import_react31 = require("react");
 var POLL_MS = 3e4;
-var shared = null;
+var shared2 = null;
 var listeners3 = /* @__PURE__ */ new Set();
 function publish2(view) {
-  shared = view;
+  shared2 = view;
   for (const listener of listeners3) listener(view);
 }
 function useSchedules(actions) {
-  const [view, setView] = (0, import_react31.useState)(shared);
+  const [view, setView] = (0, import_react31.useState)(shared2);
   (0, import_react31.useEffect)(() => {
     listeners3.add(setView);
     let stopped = false;
@@ -14256,17 +14295,17 @@ function roomSubtitle(room2, roster) {
 }
 function GroupPermission({ room: room2, catalog, update }) {
   if (!catalog?.options?.length) return null;
-  const shared2 = room2.permission !== void 0;
+  const shared3 = room2.permission !== void 0;
   return (0, import_react41.createElement)(
     Card2,
     { title: t("Permissions") },
     (0, import_react41.createElement)(SwitchRow, {
       label: t("Same for every member"),
       hint: t("Replaces each member's own permissions in this group."),
-      on: shared2,
+      on: shared3,
       onChange: (on) => update({ permission: on ? catalog.defaultPreset ?? catalog.options[0].value : null })
     }),
-    shared2 ? (0, import_react41.createElement)(
+    shared3 ? (0, import_react41.createElement)(
       "div",
       { className: "bt-set-row bt-bs-row bt-bs-stack bt-gs-perm bt-veil" },
       (0, import_react41.createElement)(PermissionPicker, { catalog, saved: room2.permission, onPick: (permission) => update({ permission }) })
@@ -23962,6 +24001,7 @@ var import_react73 = __toESM(require("react"), 1);
 var inject = ["slots", "layout", "sessions", "uiWorkspace"];
 var PANEL = "mek-bot";
 function apply(ctx) {
+  configureFeed(ctx);
   const requests = createSource(null);
   const nativeTasks = createNativeTasks(ctx);
   const teamState = createTeamState(createLocale(globalThis.navigator?.language ?? "en").getLocale().active);

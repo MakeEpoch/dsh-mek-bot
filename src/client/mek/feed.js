@@ -5,6 +5,7 @@ import { openFeed as connectFeed } from '../bot-view/feed-transport.js'
 const listeners = new Map()
 let connection = null
 let latestNotices, latestTeam
+let shared
 const wantsState = () => [...listeners.values()].includes(true)
 const teamEvent = event => event === 'team-state' || event === 'team-patch'
 
@@ -94,6 +95,22 @@ function notify(listener, event, data) {
   try { listener(event, data) } catch (error) { console.warn('[dsh-mek-bot] feed listener', error) }
 }
 
+function connectShared(events, emit) {
+  const stopEvents = events.subscribe('bot.events', emit)
+  let stopTeam
+  return {
+    update() {
+      if (wantsState()) stopTeam ??= events.subscribe('bot.team', emit)
+      else if (stopTeam) {
+        stopTeam()
+        stopTeam = undefined
+        latestTeam = undefined
+      }
+    },
+    close() { stopTeam?.(); stopEvents() },
+  }
+}
+
 function publish(event, data) {
   if (event === 'hello') { latestNotices = data.notices; latestTeam = undefined }
   else if (event === 'notices') latestNotices = data
@@ -105,13 +122,34 @@ function publish(event, data) {
 
 function followVisibility() {
   if (listeners.size > 0 && !globalThis.document.hidden) {
-    connection ??= connectVisible(publish)
+    connection ??= shared ? connectShared(shared, publish) : connectVisible(publish)
     connection.update()
-  } else if (connection) {
-    connection.close()
+  } else {
+    connection?.close()
     connection = null
     latestNotices = latestTeam = undefined
   }
+}
+
+export function configureFeed(ctx) {
+  const select = value => {
+    if (shared === value) return
+    connection?.close()
+    connection = null
+    shared = value
+    publish('lost', {})
+    followVisibility()
+  }
+  const initial = ctx.get?.('mekEvents')
+  select(initial?.version === 1 ? initial : undefined)
+  ctx.inject?.(['mekEvents'], scope => {
+    const events = scope.get('mekEvents')
+    if (events?.version !== 1) return
+    scope.effect(() => {
+      select(events)
+      return () => select(undefined)
+    }, 'ds-bot: shared MEK events')
+  })
 }
 
 export function openFeed(onEvent, { state = false } = {}) {
