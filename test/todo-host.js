@@ -47,5 +47,5 @@ export async function todoHost(t, { home, state, policy, services = {}, schedule
     await settle()
   }
   t.after(async () => { await settle(); await ctx.dispose(); if (temporary) rmSync(home, { recursive: true, force: true }) })
-  return { rt, ctx, home, agent, tool, create, get, action, tasks, finish, settle }
+  return { rt, ctx, home, agent, tool, create, get, action, tasks, finish, settle, emit }
 }

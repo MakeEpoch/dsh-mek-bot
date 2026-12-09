@@ -11,7 +11,15 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { bundleTimeline, clientRequire, primitives } from './build-timeline.mjs'
+
+// Older DSH versions expose the same UI primitives via the bare specifier.
+const primitives = '@deepseek-ai/dsh-client-ui-primitives'
+const clientRequire = `const require = id => {
+  if (id !== '${primitives}' && id !== '${primitives}/client') return loadModule(id)
+  let primitives
+  try { primitives = loadModule('${primitives}/client') } catch {}
+  return primitives ?? loadModule('${primitives}')
+}`
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const OUTPUT = join(PLUGIN, 'client.js')
@@ -94,8 +102,7 @@ export async function bundleOffice() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const next = await bundleClient()
   const office = await bundleOffice()
-  const timeline = await bundleTimeline(PLUGIN)
-  const outputs = [[OUTPUT, next], [OFFICE_OUTPUT, office], ...Object.entries(timeline).map(([file, content]) => [join(PLUGIN, file), content])]
+  const outputs = [[OUTPUT, next], [OFFICE_OUTPUT, office]]
   if (process.argv.includes('--check')) {
     const stale = outputs.filter(([file, content]) => {
       try { return readFileSync(file, 'utf8') !== content } catch { return true }

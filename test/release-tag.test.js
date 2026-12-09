@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
-test('a release tag ships the real Timeline package files while leaving main on the source commit', t => {
+test('a release tag points to the verified source commit and the archive omits MEK Timeline', t => {
   const scratch = mkdtempSync(join(tmpdir(), 'mek-release-tag-test-'))
   t.after(() => rmSync(scratch, { recursive: true, force: true }))
   const repo = join(scratch, 'repo')
@@ -30,15 +30,6 @@ test('a release tag ships the real Timeline package files while leaving main on 
     mkdirSync(join(packed, 'package'), { recursive: true })
     copyFileSync(join(repo, file), join(packed, 'package', file))
   }
-  for (const [path, value] of Object.entries({
-    'package.json': '{"name":"dsh-mek-bot-timeline","version":"1.2.3"}\n',
-    'host.js': 'timeline host\n',
-    'client.js': 'timeline client\n',
-    'locale/en.json': '{}\n',
-  })) {
-    write(repo, `timeline/${path}`, value)
-    write(packed, `package/${dependency}/${path}`, value)
-  }
   git('init', '-q', '-b', 'main')
   git('config', 'user.name', 'Release fixture')
   git('config', 'user.email', 'fixture@example.invalid')
@@ -48,22 +39,26 @@ test('a release tag ships the real Timeline package files while leaving main on 
   git('commit', '-qm', 'Release source')
   const source = git('rev-parse', 'HEAD')
 
-  write(packed, `package/${dependency}/host.js`, 'stale host\n')
+  write(packed, 'package/client.js', 'stale client\n')
   pack()
   const stale = createTag()
   assert.notEqual(stale.status, 0)
-  assert.match(stale.stderr, /Packed file differs from timeline\/host\.js/)
+  assert.match(stale.stderr, /Packed file differs from client\.js/)
   assert.equal(git('tag', '--list'), '')
 
-  write(packed, `package/${dependency}/host.js`, 'timeline host\n')
+  copyFileSync(join(repo, 'client.js'), join(packed, 'package/client.js'))
+  write(packed, `package/${dependency}/host.js`, 'old timeline host bundle\n')
+  pack()
+  assert.match(createTag().stderr, /still bundles MEK Timeline/)
+  assert.equal(git('tag', '--list'), '')
+
+  rmSync(join(packed, 'package', 'node_modules'), { recursive: true })
   pack()
   const created = createTag()
   assert.equal(created.status, 0, created.stderr)
   assert.match(created.stdout, /github:MakeEpoch\/dsh-mek-bot#mek-v1\.2\.3/)
-  assert.equal(git('rev-parse', 'mek-v1.2.3^{}^'), source)
+  assert.equal(git('rev-parse', 'mek-v1.2.3^{}'), source)
   assert.equal(git('rev-parse', 'HEAD'), source)
   assert.equal(git('status', '--porcelain'), '')
-  assert.match(git('ls-tree', 'mek-v1.2.3', `${dependency}/host.js`), /^100644 blob /)
-  assert.equal(git('show', `mek-v1.2.3:${dependency}/host.js`), 'timeline host')
   assert.match(createTag().stderr, /Tag mek-v1\.2\.3 already exists/)
 })

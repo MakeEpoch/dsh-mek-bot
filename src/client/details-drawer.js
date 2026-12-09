@@ -204,7 +204,11 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
   const TaskPanel = actions.TaskPanel
-  const tabOf = value => ['todos', 'tasks'].includes(value) && TaskPanel ? value : value === 'browser' && owner ? 'browser' : 'details'
+  const tabOf = value => {
+    if (value === 'todos' && TaskPanel && actions.showTodoTab !== false) return 'todos'
+    if (['todos', 'tasks'].includes(value) && TaskPanel) return 'tasks'
+    return value === 'browser' && owner ? 'browser' : 'details'
+  }
   const [tab, setTab] = useState(tabOf(startTab))
   const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
@@ -278,7 +282,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     if (room) await run(actions.updateRoom(room.id, { name: next }))
   }
   const subtitle = bot ? bot.role : roomSubtitle(room, roster)
-  const tabs = ['details', ...(TaskPanel && (bot || room) ? ['todos', 'tasks'] : []), ...(bot ? ['browser'] : [])]
+  const tabs = ['details', ...(TaskPanel && (bot || room) ? (actions.boardTabLabel ? ['tasks', ...(actions.showTodoTab ? ['todos'] : [])] : ['todos', 'tasks']) : []), ...(bot ? ['browser'] : [])]
   const identity = h('div', { key: 'id', className: 'bt-drawer-id' },
       bot ? h(BotAvatar, { bot, size: 64, state: botState(running, doing, roster.questions?.[part] !== undefined), main: isMainBot, badge: false, gaze: true, pokeable: true })
         : h(MemberPile, { room, roster }),
@@ -295,7 +299,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     tabs.length > 1 ? h('div', { key: 'tabs', ref: glide.box, className: 'bt-tabs', role: 'tablist', 'data-move': side },
       h('span', { ref: glide.thumb, className: 'bt-thumb', 'aria-hidden': true }),
       tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': tab === key, 'data-unread': actions.taskUnread?.(sessionId, key) || undefined,
-        onClick: () => { setTab(key); if (TaskPanel) actions.showDetails(sessionId, key) } }, t((key === 'todos' && actions.taskTabLabel) || TAB_LABELS[key]), actions.taskUnread?.(sessionId, key) ? h('span', { className: 'mek-tab-dot', 'aria-hidden': true, title: t('New activity') }) : null))) : null,
+        onClick: () => { setTab(key); if (TaskPanel) actions.showDetails(sessionId, key) } }, t((key === 'todos' && actions.taskTabLabel) || (key === 'tasks' && actions.boardTabLabel) || TAB_LABELS[key]), actions.taskUnread?.(sessionId, key) ? h('span', { className: 'mek-tab-dot', 'aria-hidden': true, title: t('New activity') }) : null))) : null,
     h('div', { key: `body:${tab}`, className: `bt-drawer-body${['todos', 'tasks'].includes(tab) ? ' mek-task-drawer' : ''}`, 'data-move': move },
       errorLine,
       tab === 'details' ? identity : null,

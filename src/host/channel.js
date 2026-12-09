@@ -69,6 +69,7 @@ export function install(rt) {
     ...(rt.mekTasksView ? { tasks: rt.mekTasksView({ summary: taskSummary }) } : {}),
     ...(rt.mekTeamView ? { mekTeam: rt.mekTeamView() } : {}),
     ...(rt.mekTodosView ? { todos: rt.mekTodosView() } : {}),
+    ...(rt.mekBoardsView ? { boards: rt.mekBoardsView() } : {}),
     ...(rt.mekTodoSchedulesView ? { todoSchedules: rt.mekTodoSchedulesView() } : {}),
     views: state.views ?? {},
     // Aside answers of each Bot's current part, newest first. Not part of the
@@ -216,6 +217,7 @@ export function install(rt) {
         const handler = endpoint.startsWith('mek-todo-schedule-') ? rt.mekTodoScheduleAction
           : endpoint.startsWith('mek-wechat-') ? rt.mekWechatAction
           : endpoint.startsWith('mek-todo-') ? rt.mekTodoAction
+          : endpoint.startsWith('mek-board-') ? rt.mekBoardAction
           : endpoint.startsWith('mek-browser-') ? rt.mekBrowserEndpoint
           : endpoint.startsWith('mek-policy-') ? rt.mekPolicyAction
             : endpoint.startsWith('mek-knowledge-') ? rt.mekKnowledgeAction

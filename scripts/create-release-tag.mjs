@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 
 const [archivePath, sourceRef = 'HEAD', ...extra] = process.argv.slice(2)
 if (!archivePath || extra.length) {
@@ -30,39 +28,9 @@ if (name !== 'dsh-mek-bot' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(versio
 const tag = `mek-v${version}`
 if (gitText(['tag', '--list', tag])) throw new Error(`Tag ${tag} already exists.`)
 
-const dependency = 'node_modules/dsh-mek-bot-timeline'
-const prefix = `package/${dependency}/`
 const files = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8', maxBuffer }).split('\n')
-  .filter(path => path.startsWith(prefix) && !path.endsWith('/'))
-  .map(path => path.slice(prefix.length))
-for (const required of ['package.json', 'host.js', 'client.js']) {
-  if (!files.includes(required)) throw new Error(`The archive is missing ${dependency}/${required}. Run npm ci before packing.`)
+if (files.some(file => /^package\/node_modules\/dsh-mek-bot-timeline(?:\/|$)/.test(file))) {
+  throw new Error('The archive still bundles MEK Timeline.')
 }
-const bundled = JSON.parse(readArchive(`${dependency}/package.json`))
-if (bundled.name !== 'dsh-mek-bot-timeline' || bundled.version !== version) {
-  throw new Error(`Expected dsh-mek-bot-timeline ${version} in the release archive.`)
-}
-if (gitText(['ls-tree', source, dependency])) throw new Error('Pass the source commit used to build the archive.')
-const entries = files.map(file => {
-  if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(file) || file.split('/').some(part => part === '.' || part === '..')) {
-    throw new Error(`Invalid bundled Timeline path: ${file}`)
-  }
-  const sourcePath = `timeline/${file}`
-  assertPackedFile(`${dependency}/${file}`, sourcePath)
-  const blob = gitText(['rev-parse', `${source}:${sourcePath}`])
-  return `100644 ${blob}\t${dependency}/${file}\n`
-})
-
-const temp = mkdtempSync(join(tmpdir(), 'mek-bot-release-'))
-try {
-  const env = { ...process.env, GIT_INDEX_FILE: join(temp, 'index') }
-  git(['read-tree', source], { env })
-  git(['update-index', '--index-info'], { env, input: entries.join('') })
-  const tree = gitText(['write-tree'], { env })
-  const commit = gitText(['commit-tree', tree, '-p', source, '-m', `Package MEK Bot ${version} for GitHub installation`])
-  // GitHub serves the tag's raw Git archive. pnpm retains regular bundled files from that archive.
-  git(['tag', '-a', tag, commit, '-m', `dsh-mek-bot ${version} stable`])
-  console.log(`${tag} ${commit}\nSource ${source}\ngithub:MakeEpoch/dsh-mek-bot#${tag}`)
-} finally {
-  rmSync(temp, { recursive: true, force: true })
-}
+git(['tag', '-a', tag, source, '-m', `dsh-mek-bot ${version} stable`])
+console.log(`${tag} ${source}\ngithub:MakeEpoch/dsh-mek-bot#${tag}`)

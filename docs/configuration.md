@@ -35,22 +35,14 @@ Bot 详情中的“当前会话权限”读取 DSH 实际权限；点击“在 D
 
 服务重启会关闭进程内浏览器。登录资料保留在各 Bot 独立目录；等待交接的任务会明确转为阻塞并回报负责人，需确认后重开，不会自动重复网页操作。
 
-## 启用 Bot 内嵌时间线
+## 启用官方时间线
 
-从 `0.2.15` 起，组合包安装两个具名组件 `dsh-mek-bot` 和 `dsh-mek-bot-timeline`。启动组合包时，兼容的 DSH profile 默认启用两项。内嵌 Timeline 包含官方 `0.2.3-alpha.3` 的子报告入口和暂停、继续确认状态，并适配了官方 `0.2.3-alpha.4` 的 Session 记录接口，沿用已有任务记录。如果旧配置显式关闭了 `mek-timeline`，可以打开该组件开关或移除其 `disabled: true` 配置。旧配置若在这个 ID 下写有 `name: file://…`，将其改为 `name: dsh-mek-bot-timeline` 或移除该行。
+Bot 的任务看板使用 MEK 派工和验收记录。要在看板打开旧任务树、报告，或进入 DSH 原生时间线，在同一 Web profile 安装与宿主对应的官方 Timeline。DSH `0.2.3-alpha.4` 使用以下命令。
 
-如果启动时官方 Timeline 正在启用，Bot 的「待办」和组合包详情会提示切换。官方组件继续工作，MEK 延迟加载时间线工具与原生面板。在插件管理器关闭官方 Timeline 后重启 DSH，即可在 Bot 内查看已有任务树。
-
-Web 连接建立或恢复时，内嵌 Timeline 用一次请求检查激活状态，并同步用于任务树和报告的界面语言。连接期间，界面语言实际切换时才再次同步。
-
-也可以在当前 profile 的 `cordis.patch.yml` 切换，默认 Web profile 对应 `<DSH_HOME>/profiles/web/cordis.patch.yml`。如需沿用配置，复制官方 Timeline 的完整 `config` 到 `mek-timeline`。
-
-```yaml
-- id: timeline-experimental
-  name: '@deepseek-ai/dsh-timeline'
-  disabled: true
-- id: mek-timeline
-  disabled: false
+```sh
+dsh plugin --profile web add -w @deepseek-ai/dsh-timeline@0.2.3-alpha.4
 ```
 
-`dsh --profile web --dump-config` 可检查最终配置。重启 profile 后，打开 Bot 右侧「时间线」。切回官方版时，先关闭 `mek-timeline`，再启用 `timeline-experimental` 并重启。两版沿用相同的 Timeline Session 记录格式。
+升级旧版本时，从该 profile 的 `cordis.patch.yml` 删除旧的 `mek-timeline` 条目。若存在 `timeline-experimental` 的停用设置，将其开启。使用了旧组件自定义配置时，把相应设置移到官方组件的 `config`。Web profile 默认位于 `<DSH_HOME>/profiles/web`。可用 `dsh --profile web --dump-config` 检查合成后的配置。
+
+重启后，从 Bot 看板点开旧树查看原内容，或在 Bot 的「时间线」选择会话段进入官方面板。数据仍由原 DSH Session 的时间线记录提供，无需导入。

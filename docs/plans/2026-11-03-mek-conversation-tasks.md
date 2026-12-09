@@ -38,7 +38,7 @@
 
 右侧「时间线」默认显示当前段，用户可在原地切换这个私聊或群的历史段。任务树和报告保留在其所属 Session；归档段的恢复由用户显式触发。群成员通过已有派工流程回报，群管理员协调计划。创建群计划、回报进度和响应时间线操作时，应按任务归属解析群 Session，已存在的任务使用其原始 Session。成员执行 Session 沿用现有归属，群里统一从共享入口看进度。
 
-官方 Timeline `0.2.3-alpha.2` 注册在 DSH 的原生右侧栏。组合包内置派生版，将同一个原生面板用于 Bot 右侧，通过独立引用绑定到选中的 Session。启用方式见[配置指南](../configuration.md#启用-bot-内嵌时间线)。群管理员调用 Timeline 工具时，目标为群自身的当前 Session。已有群派工、依赖和验收继续走协作流程，已保存的群计划及定时规则可在「任务」中管理。
+官方 Timeline `0.2.3-alpha.2` 注册在 DSH 的原生右侧栏。组合包内置派生版，将同一个原生面板用于 Bot 右侧，通过独立引用绑定到选中的 Session。启用方式见[配置指南](../configuration.md#启用官方时间线)。群管理员调用 Timeline 工具时，目标为群自身的当前 Session。已有群派工、依赖和验收继续走协作流程，已保存的群计划及定时规则可在「任务」中管理。
 
 - [上游 Timeline 客户端注册](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/timeline/src/client/index.ts)
 - [DSH Component Factory 与 scope](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-slots/README.zh.md)

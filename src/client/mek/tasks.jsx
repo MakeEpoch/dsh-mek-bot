@@ -64,7 +64,7 @@ export function TaskAttention({ team, sessionId }) {
 }
 
 export const reviewLabel = action => ({
-  report: label('Add report', '补报告'), accept: label('Accept', '验收'), retry: label('Resolve blocker', '处理阻塞'), archive: label('Archive task', '归档任务'),
+  report: label('Add report', '补报告'), accept: label('Accept', '验收'), retry: label('Resolve blocker', '处理阻塞'), revise: label('Send back', '退回'), archive: label('Archive task', '归档任务'),
 }[action])
 
 export function TaskReviewForm({ action, initialSummary = '', initialEvidence = '', criteria = [], submit, close }) {
@@ -75,7 +75,7 @@ export function TaskReviewForm({ action, initialSummary = '', initialEvidence = 
     const data = new FormData(event.currentTarget)
     setBusy(true); setError('')
     try {
-      const payload = action === 'retry' ? { feedback: data.get('feedback') } : action === 'archive' ? { summary: data.get('summary') } : {
+      const payload = ['retry', 'revise'].includes(action) ? { feedback: data.get('feedback') } : action === 'archive' ? { summary: data.get('summary') } : {
         summary: data.get('summary'), evidence: data.get('evidence'),
         checks: criteria.map((criterion, i) => ({ criterion, evidence: data.get(`criterion-${i}`), passed: true })),
       }
@@ -85,9 +85,9 @@ export function TaskReviewForm({ action, initialSummary = '', initialEvidence = 
     finally { setBusy(false) }
   }
   return <form className="mek-task-review" onSubmit={save} aria-label={reviewLabel(action)}>
-    {action === 'archive' ? <label>{label('Reason for archiving', '归档原因')}<textarea name="summary" required rows={3} /></label> : action === 'retry' ? <>
-      <p>{label('Retry this assignment after the blocker has been addressed.', '解决阻塞后，只重试这一项。')}</p>
-      <label>{label('What changed and what still needs checking', '解阻情况和剩余验证')}<textarea name="feedback" required rows={3} /></label>
+    {action === 'archive' ? <label>{label('Reason for archiving', '归档原因')}<textarea name="summary" required rows={3} /></label> : ['retry', 'revise'].includes(action) ? <>
+      {action === 'retry' && <p>{label('Retry this assignment after the blocker has been addressed.', '解决阻塞后，只重试这一项。')}</p>}
+      <label>{action === 'revise' ? label('What should the assignee revise?', '需要执行人改什么？') : label('What changed and what still needs checking', '解阻情况和剩余验证')}<textarea name="feedback" required rows={3} /></label>
     </> : <>
       <label>{label('Outcome', '结果摘要')}<textarea name="summary" required rows={3} defaultValue={initialSummary} /></label>
       <label>{label('Reviewed evidence', '已核对的证据')}<textarea name="evidence" required rows={2} defaultValue={initialEvidence} /></label>
@@ -99,10 +99,10 @@ export function TaskReviewForm({ action, initialSummary = '', initialEvidence = 
   </form>
 }
 
-export function TaskCard({ task: entry, roster, team, ctx, compact = false, onChanged }) {
+export function TaskCard({ task: entry, roster, team, ctx, compact = false, onChanged, initiallyOpen }) {
   const [busy, setBusy] = useState(false)
   const [review, setReview] = useState(null)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(initiallyOpen === true)
   const [loaded, setLoaded] = useState(null)
   const [failure, setFailure] = useState('')
   const [retry, retryLoad] = useState(0)
@@ -131,7 +131,7 @@ export function TaskCard({ task: entry, roster, team, ctx, compact = false, onCh
     catch (error) { team.actions.reportError(error, 'task-cancel') }
     finally { setBusy(false) }
   }
-  return <details className="mek-task" data-task-state={task.status} onToggle={event => setExpanded(event.currentTarget.open)}>
+  return <details className="mek-task" open={initiallyOpen} data-task-state={task.status} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary><span className={compact ? "mek-task-title" : undefined}>{compact ? task.title ?? task.summary : label('Team task', '团队任务')}</span><span>{taskStatus(task.status)}</span>{!compact && <span className="mek-task-preview">{task.title ?? task.summary}</span>}</summary>
       {summary && task === entry ? expanded && <div className="mek-task-body">
         {failure ? <p role="alert">{failure} <button type="button" onClick={() => retryLoad(value => value + 1)}>{label('Try again', '重试')}</button></p>
@@ -148,13 +148,13 @@ export function TaskCard({ task: entry, roster, team, ctx, compact = false, onCh
           {item.report && (item.status !== 'abandoned' || item.lateResultAt) && <p>{item.report.summary}<br />{item.report.evidence}</p>}
           {item.status !== 'abandoned' && !item.report && item.result && <p>{item.result}</p>}
           {item.report?.artifacts?.length > 0 && (item.status !== 'abandoned' || item.lateResultAt) && <Artifacts values={item.report.artifacts} sessionId={item.report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId ?? roster.byId[item.to]?.sessionId ?? item.to} ctx={ctx} />}
-          {!closed && !review && item.status === 'needs_report' && item.resultAt && item.result?.trim() && <button type="button" onClick={() => openReview('report', item)}>{reviewLabel('report')}</button>}
-          {!closed && !review && ['blocked', 'failed'].includes(item.status) && !task.work?.some(parent => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && <button type="button" onClick={() => openReview('retry', item)}>{reviewLabel('retry')}</button>}
+          {!roster.readOnly && !closed && !review && item.status === 'needs_report' && item.resultAt && item.result?.trim() && <button type="button" onClick={() => openReview('report', item)}>{reviewLabel('report')}</button>}
+          {!roster.readOnly && !closed && !review && ['blocked', 'failed'].includes(item.status) && !task.work?.some(parent => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && <button type="button" onClick={() => openReview('retry', item)}>{reviewLabel('retry')}</button>}
         </div>)}
         {(task.decisions ?? []).filter(item => item.status === 'open').map(item => <p key={item.id}>{label('Question being handled by the owner: ', '负责人正在处理的问题：')}{item.question}</p>)}
         {task.deliveries?.some(item => item.status === 'uncertain') && <p role="status">{label('A delivery is being reconciled. The task has not been repeated.', '消息送达情况待核对，未重复执行任务。')}</p>}
         {review && !closed && <TaskReviewForm key={`${review.action}:${review.work?.id ?? task.id}`} action={review.action} initialSummary={review.action === 'report' ? review.work.report?.summary ?? review.work.result : ''} initialEvidence={review.action === 'report' ? review.work.report?.evidence : ''} criteria={review.action === 'accept' ? task.criteria : undefined} submit={submit} close={() => setReview(null)} />}
-        {!closed && !review && <div className="mek-todo-actions">
+        {!roster.readOnly && !closed && !review && <div className="mek-todo-actions">
           {task.status === 'review' && <button type="button" onClick={() => openReview('accept')}>{reviewLabel('accept')}</button>}
           {task.canArchive && <button type="button" disabled={busy} onClick={() => openReview('archive')}>{reviewLabel('archive')}</button>}
           <button type="button" disabled={busy} onClick={() => cancel(task.id)}>{label('Cancel task', '取消任务')}</button>

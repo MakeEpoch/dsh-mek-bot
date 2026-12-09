@@ -1,12 +1,5 @@
 const ended = status => ['completed', 'cancelled', 'archived', 'ended'].includes(status)
 export const isEnded = record => ended(record.status ?? record.state)
-export function taskBucket({ record, related = [] }) {
-  if (isEnded(record)) return 'ended'
-  if (record.status === 'running' && related.length) {
-    if (related.every(isEnded) || related.some(item => !isEnded(item) && !['running', 'queued'].includes(item.status))) return 'attention'
-  }
-  return ['running', 'queued'].includes(record.status) ? 'running' : 'attention'
-}
 function append(map, key, value) {
   if (key === undefined || key === null) return
   if (!map.has(key)) map.set(key, [])
@@ -36,7 +29,7 @@ export function indexTaskInputs(roster) {
     for (const target of targets) append(legacy, target, task)
   }
   for (const rule of roster.todoSchedules?.rules ?? []) append(rules, rule.target, rule)
-  return { todos, legacy, rules }
+  return { todos, legacy, rules, groupBySession }
 }
 
 export function conversationTasks(roster, sessionId, inputs = indexTaskInputs(roster)) {
@@ -51,7 +44,7 @@ export function conversationTasks(roster, sessionId, inputs = indexTaskInputs(ro
   const active = roots.filter(task => task.startRequested)
   const legacy = inputs.legacy.get(target) ?? []
   const rules = inputs.rules.get(target) ?? []
-  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: byRoot.get(record.id) ?? [] })
+  const entry = (kind, record, bucket) => ({ key: `${target}:${bucket}:${kind}:${record.id}`, kind, record, target, bucket, related: byRoot.get(record.id) ?? [], ...(kind === 'legacy' && { originGroup: inputs.groupBySession.get(record.originSessionId) }) })
   const attention = /review|needs_|blocked|failed|unknown|waiting_approval/
   const priority = item => attention.test(item.record.status) || item.related.some(child => attention.test(child.status)) ? 0 : /running|queued/.test(item.record.status ?? '') ? 1 : 2
   const sort = (a, b) => Number(isEnded(a.record)) - Number(isEnded(b.record)) || priority(a) - priority(b) || (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0) || a.record.id.localeCompare(b.record.id)

@@ -39,8 +39,9 @@ import { NativeQuestion } from './native-question.jsx'
 import { SessionPermissions, PERMISSION_CSS } from './permissions.jsx'
 import { TODO_CSS, TASK_PROGRESS_CSS } from './todos.jsx'
 import { TODO_SCHEDULE_CSS } from './todo-schedules.jsx'
-import { ConversationTaskPanel, TASK_PANEL_CSS } from './task-panel.jsx'
-import { EmbeddedTodoPanel, NativeTodoPanel, NATIVE_TASK_CSS } from './native-tasks.jsx'
+import { TASK_PANEL_CSS } from './task-panel.jsx'
+import { ConversationTaskBoard, BOARD_CSS } from './board.jsx'
+import { NativeTodoPanel, NATIVE_TASK_CSS } from './native-tasks.jsx'
 import { createTaskInbox } from './task-inbox.js'
 import { WechatLinks, WECHAT_LINKS_CSS } from './wechat-links.jsx'
 import { SessionQueue, SESSION_QUEUE_CSS } from './session-queue.jsx'
@@ -62,19 +63,17 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   const { hooks, actions } = team
   actions.sessionPermission = ctx.sessions.retain ? sessionId => <SessionPermissions key={sessionId} ctx={ctx} sessionId={sessionId} /> : undefined
   const timeline = useSyncExternalStore(nativeTasks.subscribe, nativeTasks.getSnapshot)
-  const embeddedTimeline = useSyncExternalStore(nativeTasks.embedded.subscribe, nativeTasks.embedded.getSnapshot)
-  const TimelineConflict = useSyncExternalStore(nativeTasks.conflict.subscribe, nativeTasks.conflict.getSnapshot)
-  actions.taskTabLabel = embeddedTimeline ? 'Timeline' : undefined
+  actions.taskTabLabel = 'Timeline'
+  actions.boardTabLabel = 'Task board'
+  actions.showTodoTab = Boolean(timeline)
   actions.TaskPanel = useMemo(() => function TaskPanel({ sessionId, bucket }) {
     const roster = hooks.useRoster(value => value)
     const bot = roster.byId[sessionId]
     const room = roster.roomsById[sessionId]
-    if (bucket === 'todos' && embeddedTimeline && (room || bot)) return <EmbeddedTodoPanel owner={room ?? bot} group={Boolean(room)} timeline={embeddedTimeline} nativeTimeline={timeline} ctx={ctx} />
-    const panel = bucket === 'todos' && bot && !room && timeline
-      ? <NativeTodoPanel bot={bot} timeline={timeline} ctx={ctx} />
-      : <ConversationTaskPanel team={team} ctx={ctx} sessionId={sessionId} bucket={bucket} includeGroupPlans={Boolean(room && embeddedTimeline)} />
-    return bucket === 'todos' && TimelineConflict ? <><TimelineConflict />{panel}</> : panel
-  }, [team, ctx, hooks, timeline, embeddedTimeline, TimelineConflict])
+    const owner = room ?? bot
+    if (bucket === 'todos') return owner && timeline ? <NativeTodoPanel owner={owner} group={Boolean(room)} timeline={timeline} ctx={ctx} /> : null
+    return <ConversationTaskBoard team={team} ctx={ctx} sessionId={sessionId} owner={owner} group={Boolean(room)} timeline={timeline} />
+  }, [team, ctx, hooks, timeline])
   actions.WechatLinks = useMemo(() => function Links(props) { return <WechatLinks {...props} editable={!team.roster.getSnapshot().readOnly} /> }, [team])
   actions.Queue = useMemo(() => function Queue({ sessionId }) {
     const roster = useSyncExternalStore(team.roster.subscribe, team.roster.getSnapshot)
@@ -85,14 +84,11 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, vie
   actions.taskUnread = (id, bucket) => {
     const snapshot = team.roster.getSnapshot()
     const target = snapshot.byId[id]?.id ?? snapshot.roomsById[id]?.id ?? id
-    if (embeddedTimeline && snapshot.roomsById[id] && bucket) {
-      return bucket === 'tasks' && (team.taskInbox.has(target, 'tasks') || team.taskInbox.has(target, 'todos'))
-    }
-    return team.taskInbox.has(target, bucket)
+    return bucket !== 'todos' && team.taskInbox.has(target)
   }
   const shown = hooks.useShown(value => value)
   const roster = hooks.useRoster(value => value)
-  useEffect(() => { team.taskInbox.update(roster, Boolean(timeline)) }, [team, roster, timeline])
+  useEffect(() => { team.taskInbox.update(roster) }, [team, roster])
   const prefs = roster.prefs
   useEffect(() => {
     const root = sceneRoot()
@@ -167,7 +163,7 @@ export function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus,
     return () => { observer.disconnect(); dark.removeEventListener('change', paint); locale(); release() }
   }, [])
   return <div ref={root} className="mek-bot-scene" style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, position: 'relative', contain: 'layout paint', isolation: 'isolate', overflow: 'hidden' }}>
-    <style>{scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)}</style>
+    <style>{scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + BOARD_CSS + NATIVE_TASK_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)}</style>
     {ready && <TeamView ctx={ctx} requests={requests} teamState={teamState} useSessionStatus={useSessionStatus} nativeTasks={nativeTasks} viewport={viewport} />}
   </div>
 }

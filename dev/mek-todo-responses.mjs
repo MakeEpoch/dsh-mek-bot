@@ -1,5 +1,15 @@
 // Opt-in scripted model for the isolated to-do acceptance profile only.
 export function todoResponse({ messages, tools, text, tool, textOf }) {
+  const latest = messages.at(-1)
+  const input = textOf(latest?.content)
+  if (tools.has('report_bot_task') && latest?.role === 'user' && (input.includes('MEK_BOARD_FIXTURE_DELIVERY') || input.includes('MEK_BOARD_FIXTURE_REWORK'))) {
+    const revised = input.includes('MEK_BOARD_FIXTURE_REWORK')
+    return [tool('report_bot_task', {
+      status: 'completed',
+      summary: revised ? 'Revised board fixture returned.' : 'Original board fixture returned.',
+      evidence: 'Deterministic result from the isolated mock model.',
+    })]
+  }
   if (!tools.has('list_todos') || !messages.some(message => /MEK_TODO_WORK|\[To-do review\]/.test(textOf(message.content)))) return undefined
   const last = messages.at(-1)
   const body = textOf(last?.content)

@@ -647,7 +647,6 @@ export function install(rt) {
     const receipt = interrupt ? 'Requested cancellation of the active turn and placed the correction first for its continuation. Check any external actions already submitted.' : 'Guidance delivered for the next step of the active turn.'
     try {
       await ctx.sessions.flush(agent.session)
-      await rt.mekGroupTimelineControl?.(root, room, mode, text)
       await rt.appendGroupTaskResult(room.id, sender.id, text)
     } catch (error) {
       rt.warn('mek-bot: could not confirm group control history: %s', error)

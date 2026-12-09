@@ -43,11 +43,11 @@ test('new unread survives refresh and cannot be cleared by an old rendered versi
  refreshed.acknowledge(conversationTasks(state, 'a').plans.find(x => x.record.id === 'new')); assert.equal(refreshed.has('a'), false)
  assert.ok(![...storage.data.values()].join('').includes('Changed after render'))
 })
-test('group/personal references read independently and ordinary progress stays quiet', () => {
+test('group cards notify the owning board and ordinary progress stays quiet', () => {
  const inbox = createTaskInbox(store()), state = roster(); inbox.update(state)
  state.todos = [{ ...todo('child', { rootId: 'external', parentId: 'external', worker: 'b', startRequested: true, status: 'queued' }), botId: undefined, roomId: 'g' }]; inbox.update(state)
- assert.equal(inbox.has('g', 'tasks'), true); assert.equal(inbox.has('b', 'tasks'), true)
- inbox.acknowledge(conversationTasks(state, 'g').tasks[0]); assert.equal(inbox.has('g'), false); assert.equal(inbox.has('b'), true)
+ assert.equal(inbox.has('g', 'tasks'), true); assert.equal(inbox.has('b', 'tasks'), false)
+ inbox.acknowledge(conversationTasks(state, 'g').tasks[0]); assert.equal(inbox.has('g'), false); assert.equal(inbox.has('b'), false)
  state.todos[0].status = 'running'; inbox.update(state); assert.equal(inbox.has('g'), false)
  state.todos[0].status = 'review'; inbox.update(state); assert.equal(inbox.has('g'), true)
 })

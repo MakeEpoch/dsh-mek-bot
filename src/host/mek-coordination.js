@@ -11,6 +11,15 @@ import { isGroupAcknowledgement } from '../shared/group-task-text.js'
 import { SOURCE_KIND, TEXT_KEPT } from './constants.js'
 import { messagePreview } from './mek-message-preview.js'
 
+export function groupTimelineRef(root, roomId) {
+  const links = root?.groupTimelines
+  if (!links || typeof roomId !== 'string' || !Object.hasOwn(links, roomId)) return undefined
+  const sessionId = links[roomId]?.sessionId
+  if (typeof sessionId !== 'string' || !sessionId) return undefined
+  // The retired Timeline producer derived this tree id from the formal root.
+  return { sessionId, treeId: `mek-group-${root.id}` }
+}
+
 const final = task => ['completed', 'cancelled', 'archived'].includes(task?.status)
 const archivableWork = work => !work.dispatching && ['review', 'completed', 'blocked', 'failed', 'cancelled', 'abandoned', 'superseded'].includes(work.status)
 const completedReport = work => work.report?.status === 'completed'
@@ -85,7 +94,6 @@ export function install(rt) {
   const subscribers = new Set()
   const announce = (type, root, work) => {
     if (!root) return
-    if (root.groupTimelines) void rt.mekSyncGroupTimelines?.(root)
     const event = { type, taskId: root.id, owner: root.owner, status: root.status, at: Date.now(), ...(work ? { workId: work.id } : {}) }
     for (const listener of subscribers) { try { Promise.resolve(listener(event)).catch(error => rt.warn('mek-bot: task observer failed: %s', error)) } catch (error) { rt.warn('mek-bot: task observer failed: %s', error) } }
   }
@@ -401,12 +409,10 @@ export function install(rt) {
     prepared({ rootId: root.id })
     const id = randomUUID()
     rt.openWork(id, { from: owner, to: worker, rootId: root.id, instruction, ...(target ? { sessionId: target.sessionId, room: roomId, fromRoom: roomId } : {}) })
-    if (roomId) rt.mekLinkGroupTimeline?.(root, rt.roomOf(roomId), brief ?? goal)
     const item = prepare(root.id, { fromId: owner, toId: worker, role: 'request', exchangeId: id, text: instruction, files: target?.files ?? [],
       ...(target ? { sessionId: target.sessionId, fromRoomId: roomId, groupRead: target.groupRead } : {}) })
     prepared({ rootId: root.id, workId: id })
     await save()
-    if (roomId) await rt.mekSyncGroupTimelines?.(root)
     if (roomId && brief) {
       await rt.appendGroupTaskResult?.(roomId, owner, `@${rt.botOf(worker).name}\n${brief}`)
         .catch(error => rt.warn('mek-bot: group to-do assignment could not be shown: %s', error))
@@ -519,8 +525,20 @@ export function install(rt) {
     void (async () => {
       // Save the reply before closing upstream's open work. An interrupted delivery
       // must retain the result as well as the identity of the Bot that needs it.
-      const back = rt.roomOf(source.senderRoomId)?.sessions?.[source.senderSessionId]
       const parent = own(state.works, source.exchangeId)?.parent
+      if (!parent && rt.mekTodoUserReview?.(work)) {
+        if (work.resultAt) return
+        work.sourceSessionId = sessionId
+        if (!work.report && /finished (without a reply|and wrote nothing more)\./.test(text)) work.outcome = 'blocked'
+        const room = work.room && rt.roomOf(work.room)
+        work.resultSessionId = room ? rt.sessionOfRoom(room) : rt.chatOf(work.from)
+        rt.closeWork(work.id, rt.botOf(rt.selfOf(sessionId) ?? work.to)?.name ?? 'Bot', text)
+        await save()
+        await publishGroupResult(work, sessionId, text, notice)
+        announce('result', rootOf(work.rootId), work)
+        return
+      }
+      const back = rt.roomOf(source.senderRoomId)?.sessions?.[source.senderSessionId]
       const id = randomUUID()
       const item = { id, rootId: work.rootId, status: 'pending', args: {
         fromId: rt.selfOf(sessionId) ?? work.to, toId: source.senderSessionId, ...(back ? { sessionId: back } : {}),
@@ -677,7 +695,6 @@ export function install(rt) {
     // Keep the group dispatch intent with the task before preparing sessions. A
     // restart can continue a partial dispatch, and never repeat admitted members.
     work.groupFiles = files
-    rt.mekLinkGroupTimeline?.(root, room, instruction)
     await save()
     await dispatchGroup(work)
   }
@@ -730,7 +747,6 @@ export function install(rt) {
     delete work.dispatchError
     if (!work.members?.length) { work.outcome = 'blocked'; work.result = 'No group member was selected. Name an available member explicitly.' }
     await save()
-    await rt.mekSyncGroupTimelines?.(rootOf(work.id))
     for (const item of items) if (!workOf(item.id)?.unstartedFailure) await send(item)
     await completeGroup(work)
   }
@@ -758,9 +774,7 @@ export function install(rt) {
     const duplicate = rt.mekDuplicateDispatch({ rootId: root.id, from: sender.id, to: target.id, room: room.id, parent: parent?.id, instruction })
     if (duplicate) return `Already assigned as ${duplicate} under task ${root.id}. Read its status or revise that assignment if more work is needed.`
     const { id, item } = await groupMember(room, sender.id, target.id, instruction, parent?.id, parent?.groupRoot, { rootId: root.id, prepared })
-    rt.mekLinkGroupTimeline?.(root, room, instruction)
     await save()
-    await rt.mekSyncGroupTimelines?.(root)
     await rt.appendGroupTaskResult?.(room.id, sender.id, `@${target.name}\n${instruction}`)
       .catch(error => rt.warn('mek-bot: group assignment could not be shown: %s', error))
     await send(item)
@@ -877,10 +891,13 @@ export function install(rt) {
     data().decisions[decision.id] = decision
     work.status = 'waiting_decision'
     root.status = 'needs_decision'
-    await enqueue(root.id, decisionArgs(decision, work))
+    const waitsOnUser = rt.mekTodoUserReview?.(work)
+    if (waitsOnUser) await save()
+    else await enqueue(root.id, decisionArgs(decision, work))
     announce('decision', root, work)
     exec.concludeTurn?.()
-    return `Question ${decision.id} was retained for the task owner. This task is paused until answer_bot_question resumes it; it is not complete.`
+    return waitsOnUser ? `Question ${decision.id} is on the board for the user. This work resumes when they answer.`
+      : `Question ${decision.id} was retained for the task owner. This task is paused until answer_bot_question resumes it; it is not complete.`
   }
 
   rt.mekSecretRequested = (request, exec) => {
@@ -931,12 +948,12 @@ export function install(rt) {
     prepare(root.id, { toId: botId, sessionId, role: 'notice', exchangeId: noticeId,
       text: `You are now this group’s administrator. Continue main task ${root.id} from list_todos and list_tasks. Retain active assignments and review pending questions and results; do not dispatch completed or uncertain work again.` })
   }
-  rt.mekTaskCommand = async (name, args, self) => {
+  rt.mekTaskCommand = async (name, args, self, internal = {}) => {
     await rt.load()
     if (rt.readOnly() !== undefined) refuse(rt.readOnly())
     const execute = commands.get(name)
     if (!execute || !rt.botOf(self)) refuse('Task operation is unavailable.')
-    return execute(args, { agent: { id: rt.chatOf(self) } }, self)
+    return execute(args, { agent: { id: rt.chatOf(self) } }, self, internal)
   }
   const register = (name, description, parameters, execute) => {
     commands.set(name, execute)
@@ -1050,12 +1067,13 @@ export function install(rt) {
   register('answer_bot_question', 'Decide a pending worker question as the original task owner. This resumes the same work. Never use this to grant tool approval or invent user authorization.', {
     question_id: { type: 'string', required: true, description: 'Exact pending question id from list_tasks or the decision message' },
     answer: { type: 'string', required: true, description: 'Concrete decision, relevant facts, and constraints for the worker' },
-  }, async ({ question_id, answer }, _exec, self) => {
+  }, async ({ question_id, answer }, _exec, self, { todoReview } = {}) => {
     const decision = own(data().decisions, question_id)
     if (!decision || decision.status !== 'open') refuse('This question is no longer open.')
     const root = requireOwner(decision.rootId, self)
     if (!String(answer ?? '').trim()) refuse('Give a concrete answer.')
     const work = workOf(decision.workId)
+    if (rt.mekTodoUserReview?.(work) && !todoReview) refuse('This board card is waiting for the user’s answer.')
     if (!own(state.works, work.id)) refuse('The delegated work is no longer open.')
     rt.mekPolicyGuard?.({ root, action: 'resume', work })
     if (decision.pausedExchangeId === undefined) {
@@ -1096,13 +1114,13 @@ export function install(rt) {
   })
   register('revise_bot_task', 'Request corrections or missing verification for a returned result. Reopens the same delegated task instead of creating an unrelated conversation.', {
     task_id: idParam, feedback: { type: 'string', required: true, description: 'Specific corrections and acceptance checks still required' },
-  }, async ({ task_id, feedback }, _exec, self) => {
+  }, async ({ task_id, feedback }, _exec, self, { todoReview } = {}) => {
     const work = workOf(task_id)
     if (!work || work.from !== self || !['review', 'failed', 'blocked'].includes(work.status)) refuse('Only the delegating Bot can revise a returned task.')
     const root = rootOf(work.rootId)
     if (final(root)) refuse('This task has ended.')
     if (!String(feedback ?? '').trim()) refuse('Describe the required correction.')
-    rt.mekCanReviseTodo?.(work)
+    rt.mekCanReviseTodo?.(work, todoReview)
     if (work.to && work.groupRoot && workOf(work.groupRoot)?.resultAt) refuse(`Revise the returned group aggregate ${work.groupRoot}, so its original owner receives the new result.`)
     if (work.to ? !rt.botOf(work.to) : !rt.roomOf(work.room)) refuse('The worker or group no longer exists. Delegate the remaining work to an available Bot.')
     // A new exchange retains the task identity but cannot be confused with the
@@ -1110,7 +1128,7 @@ export function install(rt) {
     rt.mekPolicyGuard?.({ root, action: 'revise', work })
     const id = randomUUID()
     open(id, { from: work.from, ...(work.to ? { to: work.to } : { room: work.room }), ...(work.fromRoom ? { fromRoom: work.fromRoom } : {}), ...(own(state.works, work.parent) ? { parent: work.parent } : {}) })
-    const next = { ...work, id, previous: work.id, status: 'queued', attempt: work.attempt + 1, instruction: `Original task: ${work.instruction}\nRevision required: ${feedback}`, createdAt: Date.now() }
+    const next = { ...work, id, previous: work.id, status: 'queued', attempt: work.attempt + 1, instruction: `Original task: ${work.instruction}\nRevision required: ${feedback}`, revisionFeedback: feedback, createdAt: Date.now() }
     for (const key of ['browserHold', 'restartResumeId', 'reviewNoticeId', 'dispatching', 'members', 'groupMentions', 'unstartedFailure', 'groupFailureRoom', 'result', 'resultLength', 'resultAt', 'resultExchangeId', 'resultSessionId', 'outcome', 'report']) delete next[key]
     work.status = 'superseded'
     const replaced = new Set([work.id])
@@ -1142,9 +1160,9 @@ export function install(rt) {
   register('finish_bot_task', 'Accept a task after reviewing its results and verification. Refuses while any delegated work, decision, failure, or uncertain delivery remains unresolved.', {
     task_id: idParam, summary: { type: 'string', required: true, description: 'Accepted outcome, evidence, artifacts, and any explicitly disclosed limitations' },
     checks: { type: 'array', description: 'One passed check with evidence for each task criterion', items: { type: 'object', additionalProperties: false, properties: { criterion: { type: 'string', required: true }, evidence: { type: 'string', required: true }, passed: { type: 'boolean', required: true } } } },
-  }, async ({ task_id, summary, checks = [] }, _exec, self) => {
+  }, async ({ task_id, summary, checks = [] }, _exec, self, { todoAcceptance } = {}) => {
     const root = requireOwner(task_id, self)
-    rt.mekCanFinishTodo?.(root.id)
+    rt.mekCanFinishTodo?.(root.id, todoAcceptance)
     const work = Object.values(data().works).filter(item => item.rootId === root.id)
     const attention = work.filter(item => BLOCKING_WORK.includes(item.status))
     if (attention.length) refuse(`Cannot finish task ${root.id} yet; ${blockerText(attention.map(item => ({ kind: item.status, id: item.id })))} still needs attention. Resolve, revise or close each one first.`)
@@ -1161,7 +1179,7 @@ export function install(rt) {
     root.checks = checks
     for (const item of work) if (item.status === 'review') item.status = 'completed'
     root.status = 'completed'; root.summary = String(summary); root.updatedAt = Date.now()
-    rt.mekTodoEnded?.(root)
+    rt.mekTodoEnded?.(root, todoAcceptance)
     await save()
     rt.mekPolicyEnded?.(root.id)
     announce('completed', root)
@@ -1374,8 +1392,12 @@ export function install(rt) {
     }
     const title = fallbackTitle(root.title, root.goal, root.summary, ...visible.map(work => work.instruction)) ?? 'Task'
     const archivable = root.owner === self && canArchive(root, active, decisions, deliveries)
-    const { groupTimelines: _timelineLinks, ...task } = root
-    return { ...task, title, status, ...(archivable ? { canArchive: true } : {}),
+    const { groupTimelines: links, ...task } = root
+    const groupTimelines = Object.fromEntries(Object.keys(links ?? {}).flatMap(roomId => {
+      const reference = groupTimelineRef(root, roomId)
+      return reference ? [[roomId, reference]] : []
+    }))
+    return { ...task, title, status, ...(links ? { groupTimelines } : {}), ...(archivable ? { canArchive: true } : {}),
       blockers: items.map(item => ({ kind: item.kind, id: item.id, detail: item.detail, ...(item.waitedMinutes === undefined ? {} : { waitedMinutes: item.waitedMinutes }), ...(item.stale ? { stale: true } : {}), ...(item.stalled ? { stalled: true } : {}), ...(item.sessionUnconfirmed ? { sessionUnconfirmed: true } : {}) })),
       work: visible.map(({ resultExchangeId, resultSessionId, reviewNoticeId, dispatchKeys, ...item }) => ({ ...item, ...(!final(root) && needsReport(item) ? { status: 'needs_report' } : {}), name: rt.botOf(item.to)?.name ?? rt.roomOf(item.room)?.name ?? 'Unavailable Bot' })),
       decisions: decisions.filter(item => root.owner === self || item.worker === self),
@@ -1403,9 +1425,9 @@ export function install(rt) {
     .filter((root, index) => !final(root) || index < 40).map(root => {
       const task = taskView(root)
       if (!summary) return task
-      const { id, owner, title, status, createdAt, updatedAt, originSessionId } = task
+      const { id, owner, title, status, createdAt, updatedAt, originSessionId, groupTimelines } = task
       const roomIds = [...new Set(task.work.flatMap(work => [work.fromRoom, work.room]).filter(Boolean))]
-      return { id, owner, title, status, createdAt, updatedAt, originSessionId, roomIds,
+      return { id, owner, title, status, createdAt, updatedAt, originSessionId, roomIds, ...(groupTimelines ? { groupTimelines } : {}),
         inboxFingerprint: taskFingerprint({ kind: 'legacy', record: task }) }
     })
   rt.mekApprovalOwner = sessionId => {
@@ -1488,7 +1510,6 @@ export function install(rt) {
     if (recovering || stopped || rt.readOnly() !== undefined) return
     recovering = true
     try {
-      void rt.mekSyncGroupTimelines?.()
       // Browser sessions and human-control handles are process-local. A saved
       // waiting state must not silently hang after those capabilities disappear.
       // Browser plugins install before this adapter, so an absent view means the
@@ -1559,7 +1580,7 @@ export function install(rt) {
       }
       for (const work of Object.values(data().works)) {
         const root = rootOf(work.id)
-        if (work.status !== 'review' || !work.resultAt || work.reviewNoticeId || !root || final(root)) continue
+        if (work.status !== 'review' || !work.resultAt || work.reviewNoticeId || !root || final(root) || rt.mekTodoUserReview?.(work)) continue
         // Group members report through their aggregate. Do not send a second,
         // independent handoff that could wake or redirect a completed member.
         if (work.groupRoot && work.parent === work.groupRoot) continue

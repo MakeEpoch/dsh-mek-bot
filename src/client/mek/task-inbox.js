@@ -1,3 +1,5 @@
+import { projectBoard } from './board-model.js'
+import { currentPart } from '../text.js'
 import { conversationTasks, indexTaskInputs, taskFingerprint } from './task-views.js'
 
 const KEY = 'mek-bot:task-inbox:v1'
@@ -13,15 +15,17 @@ export function createTaskInbox(storage, events = globalThis.window) {
     if (!fingerprints.has(entry)) fingerprints.set(entry, taskFingerprint(entry))
     return fingerprints.get(entry)
   }
-  const update = (roster, nativeTodos = false) => {
+  const update = roster => {
     if (!roster.ready) return
     byTarget = new Map()
     fingerprints = new WeakMap()
     const inputs = indexTaskInputs(roster)
     for (const subject of [...roster.bots, ...roster.rooms]) {
       const view = conversationTasks(roster, subject.id, inputs)
-      const plans = nativeTodos && !roster.roomsById[subject.id] ? [] : view.plans
-      byTarget.set(subject.id, plans.concat(view.tasks))
+      const group = Boolean(roster.roomsById[subject.id])
+      const parts = (group ? subject.ownParts : subject.parts) ?? []
+      const board = projectBoard(view, [], [currentPart(subject), ...parts], group)
+      byTarget.set(subject.id, Object.values(board).flat())
     }
     if (!saved) {
       // An upgrade is not a stream of new tasks. Baseline only this first view;

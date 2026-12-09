@@ -102,8 +102,3 @@ Group stop, cut-off replies, images, and handoff waits: adapted from Fei2411/DS-
 PRs #930, #1046, #1109, #956, #1198, and #1002, Apache-2.0.
 Bounded history pagination and memory behavior: adapted from DS Bot PRs #3492,
 #3378, #3443, and #1269, Apache-2.0.
-DSH Timeline (`timeline/`) is derived from @deepseek-ai/dsh-timeline 0.2.3-alpha.3,
-published at https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.3-alpha.3/packages/experimental/timeline.
-Session record compatibility follows the public API used by @deepseek-ai/dsh-timeline 0.2.3-alpha.4.
-Its MIT license and upstream third-party notices ship in timeline/LICENSE and
-timeline/docs/THIRD_PARTY_NOTICES.md.

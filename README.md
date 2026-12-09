@@ -18,14 +18,14 @@ dsh plugin --profile web add -w 'github:MakeEpoch/dsh-mek-bot#mek-v<版本>'
 dsh plugin --profile web add -w './dsh-mek-bot-<版本>.tgz'
 ```
 
-同一 profile 只启用一个 Bot 组合包，并将 `autoInstallPeers` 保持为 `false`，由 DSH 提供宿主依赖。
+同一 profile 只启用一个 Bot 插件，并将 `autoInstallPeers` 保持为 `false`，由 DSH 提供宿主依赖。
 
-从 `0.2.15` 起，组合包同时安装 Bot 和 [MEK Timeline](docs/configuration.md#启用-bot-内嵌时间线)。启用组合包后，私聊和群聊可在 Bot 右侧打开时间线。已启用官方 Timeline 的 profile 会显示切换提示。
+在私聊或群聊右上角打开「任务」可进入会话看板。读取存量任务树和报告需要在同一 profile [启用官方 DSH Timeline](docs/configuration.md#启用官方时间线)。
 
 <details>
 <summary>从本地源码构建和安装</summary>
 
-在仓库根目录构建并打包。`npm ci` 会链接同仓库的 Timeline 组件，`npm pack` 将两个具名组件一起装入发行包。
+在仓库根目录构建并打包。
 
 ```sh
 npm ci
