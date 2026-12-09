@@ -48,6 +48,7 @@ let todoFixtures=[]
 let groupEnabled=false
 let groupSessionId
 let groupHistory=null
+let privateHistory
 const imageReads=[]
 let groupWork=[]
 let groupProgress=[]
@@ -83,7 +84,7 @@ const fetch = async (url,options={}) => {
    : {...page,items,seq,rounds}
  }
  else if(endpoint==='image') { imageReads.push(payload.sessionId); value={attachment:{mediaType:'image/png'},data:'AAAA'} }
- else if(endpoint==='chat') value={sessionId:payload.botId,items:[],cursor:null}
+ else if(endpoint==='chat') value=privateHistory?.(payload)??{sessionId:payload.botId,items:[],cursor:null}
  else if(endpoint==='send') {sends.push(payload);if(refuseSend)return new Response(JSON.stringify({ok:false,error:{code:'bot/refused',message:'Mock send refused'}}))}
  else if(endpoint==='view-reply') {
   panelReplies.push(payload)
@@ -137,6 +138,15 @@ async function click(selector) {
 async function tab(name) {const node=[...document.querySelectorAll('.bt-tabs [role="tab"]')].find(node=>node.textContent===name);assert.ok(node,`Missing tab ${name}`);await act(async()=>{node.click();await pause()})}
 async function see() {await act(async()=>{for(const observer of [...intersections])observer.callback([...observer.targets].map(target=>({target,isIntersecting:true,intersectionRatio:1})));await pause()})}
 try {
+ const historyReads=[]
+ privateHistory=({botId,cursor})=>{
+  if(botId!=='main')return undefined
+  if(!cursor)return {sessionId:botId,items:[],cursor:{part:0,beforeSeq:100}}
+  historyReads.push(cursor.beforeSeq)
+  return historyReads.length<=8
+   ? {sessionId:botId,items:[{kind:'divider'}],cursor:{part:0,beforeSeq:cursor.beforeSeq-1}}
+   : {sessionId:botId,items:[{kind:'user',text:'Saved older message'}],cursor:null}
+ }
  await act(async()=>{renderMain({});await pause()})
  assert.ok(document.querySelector('.mek-team-header [data-bot-id="main"]'))
  assert.equal(document.querySelector('.bt-leftcol,.bt-leftcol-foot,.bt-title-toggle'),null)
@@ -145,6 +155,12 @@ try {
  assert.equal(document.querySelector('style[data-dsh-bot="chat-room"]'),null)
  await click('[data-bot-id="main"]')
  assert.equal(document.querySelector('textarea').getAttribute('aria-label'),'Message Chief','the Bot pane works before uiSession is available')
+ for(let page=0;page<10;page++)await see()
+ assert.deepEqual(historyReads,[100,99,98,97,96,95,94,93],'the native chat stops scanning after eight empty pages')
+ await click('.bt-earlier-top button')
+ assert.deepEqual(historyReads,[100,99,98,97,96,95,94,93,92])
+ assert.match(document.querySelector('[data-chat-flow]').textContent,/Saved older message/)
+ privateHistory=undefined
  assert.equal(document.querySelector('.mek-team-center [data-bot-id="keep"]'),null,'unselected non-main Bots start folded')
  await act(async()=>{for(const controller of feedControllers)controller.enqueue(new TextEncoder().encode('event: message\ndata: '+JSON.stringify({sessionId:'keep',item:{kind:'bot',text:'A new result',time:Date.now()}})+'\n\n'));await pause()})
  assert.ok(document.querySelector('.mek-team-tools [aria-label="Bot list"] .mek-tab-dot'),'a folded Bot still exposes new message activity')

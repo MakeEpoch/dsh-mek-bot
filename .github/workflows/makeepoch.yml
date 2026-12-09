@@ -19,3 +19,27 @@ jobs:
       - run: node scripts/build-client.mjs --check
       - run: npm run lint
       - run: npm pack --ignore-scripts
+  timeline:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: [0.2.3-alpha.3, 0.2.3-alpha.4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-fund --no-audit
+      - run: npm install --global --no-fund --no-audit pnpm@11 @deepseek-ai/dsh@${{ matrix.dsh }}
+      - run: npx playwright install --with-deps chromium
+      - name: Open and save a Timeline in the installed plugin
+        env:
+          MEK_MOCK_TIMELINE: '1'
+        run: |
+          trap 'dev/bench.sh timeline-ci 3187 8787 stop' EXIT
+          dev/bench.sh timeline-ci 3187 8787 start
+          DSH_TEST_CHROME=$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')
+          export DSH_TEST_CHROME
+          node dev/mek-timeline-ui.mjs .dsh-test-timeline-ci 3187 fresh
+          node dev/mek-timeline-ui.mjs .dsh-test-timeline-ci 3187 verify

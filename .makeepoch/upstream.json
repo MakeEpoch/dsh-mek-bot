@@ -23,6 +23,11 @@
     {"tag": "v0.3.2", "pullRequest": 956, "commit": "f892fe95420bcac0db5b4363023ed74daf2f510e"},
     {"tag": "v0.3.2", "pullRequest": 1198, "commit": "9817b443eb434ca5371ceaf294e994c46ced25ca"}
   ],
+  "reviewedRelease": {
+    "tag": "v0.4.9",
+    "commit": "26ea17e6f12b216b5e9c3ddc1e78042bd3cc3a70",
+    "date": "2026-12-09"
+  },
   "selectedDevFixes": [
     {"pullRequest": 1002, "commit": "ad8b1e3be5a8b1f2a4b3c3964037d21ee638463e"}
   ]

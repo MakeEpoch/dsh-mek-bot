@@ -94,6 +94,8 @@ Keep `upstream` pointing to `https://github.com/Fei2411/DS-Bot.git` and `origin`
 
 Run `npm ci`, `npm run harness`, build, unit tests, generated-client check and lint at the repository root. For host changes, run model selection, delegation and group replies through `dev/mek-smoke.mjs` against a separate `.dsh-test-*` profile and bundled mock model. Verify native UI: create Bot, Agent entry, collapse/expand, details open/close, group history and replies, settings, and repeated transitions to DSH panels. Check for no Bot wrapper iframe, no parent-body style/data leakage and no component exceptions. Stop the test services afterward.
 
+MEK Timeline resolves the record reader and writer from the host's public packages. DSH alpha.4 exports both from `dsh-session-store`. Older compatible hosts export them from `dsh-session`. Keep the Session record format shared with official Timeline. The CI Timeline job installs the candidate and exercises task writes and reads in a real browser against both DSH versions. For a DSH upgrade, validate the candidate on the target host in an isolated profile and read a task tree written before the upgrade. Check the Timeline tab and the activation response alongside Web startup.
+
 The [upstream repository](https://github.com/Fei2411/DS-Bot) maintains its own README and release workflows. `.github/workflows/makeepoch.yml` checks this plugin against DSH 0.2.2-alpha.2. Screenshots contain only local mock-model conversations. Apache-2.0 and attribution are preserved.
 
 ## Documentation and UI acceptance

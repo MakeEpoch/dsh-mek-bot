@@ -13,6 +13,7 @@ import { useComposerMentions } from '../composer-mentions.js'
 
 // The chat follows its end while the user is this close to it.
 const FOLLOW_PX = 80
+const MAX_EMPTY_HISTORY_PAGES = 8
 const sameItem = (a, b) => a.kind === b.kind && a.time === b.time && a.text === b.text
 
 // A Bot's own chat: pages from the `chat` endpoint, new entries and the reply being
@@ -25,9 +26,16 @@ function useChat(botId, part, feed) {
   const early = useRef([])
   const busy = useRef(false)
   const keep = useRef(null)
+  const autoScan = useRef({ empty: 0, tried: new Set() })
 
-  const load = useCallback(async (cursor, scroller) => {
+  const load = useCallback(async (cursor, scroller, automatic = false) => {
     if (busy.current || botId === undefined) return
+    if (automatic) {
+      const key = `${cursor.part}:${cursor.beforeSeq ?? ''}`
+      const scan = autoScan.current
+      if (scan.empty >= MAX_EMPTY_HISTORY_PAGES || scan.tried.has(key)) return
+      scan.tried.add(key)
+    } else autoScan.current = { empty: 0, tried: new Set() }
     busy.current = true
     if (cursor === undefined) ready.current = false
     setView(current => ({ ...current, loading: true, failed: false }))
@@ -39,6 +47,10 @@ function useChat(botId, part, feed) {
         ready.current = true
         setView({ sessionId: page.sessionId, items: [...page.items, ...later.map(entry => entry.item)], cursor: page.cursor, loading: false, failed: false })
       } else {
+        if (automatic) {
+          const scan = autoScan.current
+          scan.empty = page.items.some(item => item.kind !== 'divider') ? 0 : scan.empty + 1
+        }
         // Content added above the viewport would push the view down; keep its distance from the end.
         if (scroller) keep.current = scroller.scrollHeight - scroller.scrollTop
         setView(current => ({ ...current, items: [...page.items, ...current.items], cursor: page.cursor, loading: false }))
@@ -216,6 +228,7 @@ export function Chat({ sessionId, team, children }) {
   const name = bot?.name ?? roster.roomsById[sessionId]?.name ?? ''
   const { view, stream, pending, load, send, keep } = useChat(bot?.id, sessionId, feed)
   const scroller = useRef(null)
+  const historyTop = useRef(null)
   const follow = useRef(true)
   const question = roster.questions?.[sessionId]
   const pendingView = roster.views?.[sessionId]
@@ -237,6 +250,16 @@ export function Chat({ sessionId, team, children }) {
     observer.observe(flow, { childList: true, subtree: true, characterData: true })
     return () => observer.disconnect()
   }, [sessionId])
+  useEffect(() => {
+    const node = historyTop.current
+    if (!node || !view.cursor || view.loading || view.failed || typeof IntersectionObserver !== 'function') return undefined
+    let watching = true
+    const observer = new IntersectionObserver(entries => {
+      if (watching && entries.some(entry => entry.isIntersecting)) void load(view.cursor, scroller.current, true)
+    }, { root: scroller.current, rootMargin: '600px 0px 0px 0px' })
+    observer.observe(node)
+    return () => { watching = false; observer.disconnect() }
+  }, [load, view.cursor, view.failed, view.loading])
 
   const onScroll = () => {
     const node = scroller.current
@@ -250,7 +273,7 @@ export function Chat({ sessionId, team, children }) {
   return h('div', { className: 'dsb-chat' },
     h('div', { ref: scroller, className: 'dsb-scroll', 'data-conversation-scroll': '', onScroll },
       h('div', { className: 'dsb-column' },
-        earlier ? h('div', { className: 'bt-earlier-top' }, earlier) : null,
+        earlier ? h('div', { ref: historyTop, className: 'bt-earlier-top' }, earlier) : null,
         h('div', { className: 'dsb-flow', 'data-chat-flow': '', role: 'feed', 'aria-label': name, 'aria-busy': view.loading },
           h(ChatRows, { items: view.items, sessionId, roster, actions, useUi: hooks.useUi, clock: true }),
           pending.length ? h('div', { className: 'dsb-pending' }, h(ChatRows, { items: pending, sessionId, roster, actions })) : null,

@@ -4,7 +4,6 @@ import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session'
 import type { PluginRecordMap, Session } from '@deepseek-ai/dsh-session'
 import type { Config } from './config.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -29,6 +28,7 @@ import { pendingControl } from './controls.ts'
 import { MAX_ANNOTATIONS } from './policy.ts'
 import type { OutputLanguage } from './policy.ts'
 import { TimelineError } from './error.ts'
+import { appendPluginRecord } from './session-records.ts'
 
 function changesUrgentPriority(
   previous: TimelineState,

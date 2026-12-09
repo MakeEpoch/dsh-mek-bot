@@ -10419,6 +10419,7 @@ function useComposerMentions({ text: text5, setText, field, sessionId, useRoster
 // src/client/bot-view/chat.js
 var import_react26 = require("react");
 var FOLLOW_PX = 80;
+var MAX_EMPTY_HISTORY_PAGES = 8;
 var sameItem = (a, b) => a.kind === b.kind && a.time === b.time && a.text === b.text;
 function useChat(botId, part, feed) {
   const [view, setView] = (0, import_react26.useState)({ sessionId: null, items: [], cursor: null, loading: botId !== void 0, failed: false });
@@ -10428,8 +10429,15 @@ function useChat(botId, part, feed) {
   const early = (0, import_react26.useRef)([]);
   const busy = (0, import_react26.useRef)(false);
   const keep = (0, import_react26.useRef)(null);
-  const load = (0, import_react26.useCallback)(async (cursor, scroller) => {
+  const autoScan = (0, import_react26.useRef)({ empty: 0, tried: /* @__PURE__ */ new Set() });
+  const load = (0, import_react26.useCallback)(async (cursor, scroller, automatic = false) => {
     if (busy.current || botId === void 0) return;
+    if (automatic) {
+      const key = `${cursor.part}:${cursor.beforeSeq ?? ""}`;
+      const scan = autoScan.current;
+      if (scan.empty >= MAX_EMPTY_HISTORY_PAGES || scan.tried.has(key)) return;
+      scan.tried.add(key);
+    } else autoScan.current = { empty: 0, tried: /* @__PURE__ */ new Set() };
     busy.current = true;
     if (cursor === void 0) ready.current = false;
     setView((current) => ({ ...current, loading: true, failed: false }));
@@ -10441,6 +10449,10 @@ function useChat(botId, part, feed) {
         ready.current = true;
         setView({ sessionId: page.sessionId, items: [...page.items, ...later.map((entry) => entry.item)], cursor: page.cursor, loading: false, failed: false });
       } else {
+        if (automatic) {
+          const scan = autoScan.current;
+          scan.empty = page.items.some((item) => item.kind !== "divider") ? 0 : scan.empty + 1;
+        }
         if (scroller) keep.current = scroller.scrollHeight - scroller.scrollTop;
         setView((current) => ({ ...current, items: [...page.items, ...current.items], cursor: page.cursor, loading: false }));
       }
@@ -10667,6 +10679,7 @@ function Chat({ sessionId, team, children }) {
   const name = bot?.name ?? roster.roomsById[sessionId]?.name ?? "";
   const { view, stream, pending, load, send, keep } = useChat(bot?.id, sessionId, feed);
   const scroller = (0, import_react26.useRef)(null);
+  const historyTop = (0, import_react26.useRef)(null);
   const follow = (0, import_react26.useRef)(true);
   const question = roster.questions?.[sessionId];
   const pendingView = roster.views?.[sessionId];
@@ -10687,6 +10700,19 @@ function Chat({ sessionId, team, children }) {
     observer.observe(flow, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, [sessionId]);
+  (0, import_react26.useEffect)(() => {
+    const node = historyTop.current;
+    if (!node || !view.cursor || view.loading || view.failed || typeof IntersectionObserver !== "function") return void 0;
+    let watching = true;
+    const observer = new IntersectionObserver((entries2) => {
+      if (watching && entries2.some((entry) => entry.isIntersecting)) void load(view.cursor, scroller.current, true);
+    }, { root: scroller.current, rootMargin: "600px 0px 0px 0px" });
+    observer.observe(node);
+    return () => {
+      watching = false;
+      observer.disconnect();
+    };
+  }, [load, view.cursor, view.failed, view.loading]);
   const onScroll = () => {
     const node = scroller.current;
     follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < FOLLOW_PX;
@@ -10702,7 +10728,7 @@ function Chat({ sessionId, team, children }) {
       (0, import_react26.createElement)(
         "div",
         { className: "dsb-column" },
-        earlier ? (0, import_react26.createElement)("div", { className: "bt-earlier-top" }, earlier) : null,
+        earlier ? (0, import_react26.createElement)("div", { ref: historyTop, className: "bt-earlier-top" }, earlier) : null,
         (0, import_react26.createElement)(
           "div",
           { className: "dsb-flow", "data-chat-flow": "", role: "feed", "aria-label": name, "aria-busy": view.loading },

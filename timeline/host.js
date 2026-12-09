@@ -224,7 +224,12 @@ function liveConfig(input, readLanguage = () => Intl.DateTimeFormat().resolvedOp
 
 // timeline/src/projection.ts
 import { z as z3 } from "zod";
-import { pluginRecordOf } from "@deepseek-ai/dsh-session";
+
+// timeline/src/session-records.ts
+import * as session from "@deepseek-ai/dsh-session";
+var legacy = session;
+var records = typeof legacy.appendPluginRecord === "function" && typeof legacy.pluginRecordOf === "function" ? { appendPluginRecord: legacy.appendPluginRecord, pluginRecordOf: legacy.pluginRecordOf } : await import("@deepseek-ai/dsh-session-store");
+var { appendPluginRecord, pluginRecordOf } = records;
 
 // timeline/src/records.ts
 import { randomUUID } from "@deepseek-ai/dsh-util-crypto";
@@ -1122,7 +1127,7 @@ var taskOutput = {
   })
 };
 function installTools(ctx, config, storage) {
-  const ownerOf = async (session) => await ctx.get("mekTimelineRoomOwner")?.sessionFor(session.id) ?? session;
+  const ownerOf = async (session2) => await ctx.get("mekTimelineRoomOwner")?.sessionFor(session2.id) ?? session2;
   ctx.effect(
     () => ctx.tools.register(
       defineTool({
@@ -1146,22 +1151,22 @@ function installTools(ctx, config, storage) {
         output,
         async execute(args, exec) {
           if (exec.agent === void 0) throw new TimelineError("timeline_tree requires an agent session");
-          const session = await ownerOf(exec.agent.session);
-          if (!await ctx.sessions.flush(session))
+          const session2 = await ownerOf(exec.agent.session);
+          if (!await ctx.sessions.flush(session2))
             throw new TimelineError("Timeline requires durable session persistence", "TIMELINE_PERSISTENCE");
           if (args.action === "start") {
             if (args.id?.trim()) throw new TimelineError("The host assigns new tree IDs");
             const title = parseArgument(z4.string().trim().min(1).max(120), args.title, "title");
             const description = parseArgument(z4.string().trim().max(320), args.description ?? "", "description");
             const id2 = treeId.parse(newId("tree", createHash("sha256").update(exec.callId).digest("hex")));
-            await storage.append(session, "plugin:timeline/tree", (state) => {
+            await storage.append(session2, "plugin:timeline/tree", (state) => {
               if (state.calls.some((call) => call.id === exec.callId)) return;
               if (!state.view.trees.some((tree) => tree.id === id2)) {
                 if (state.view.trees.length >= config.maxTrees)
                   throw new TimelineError(`At most ${config.maxTrees} task trees`);
                 return {
                   version: 1,
-                  sessionId: session.id,
+                  sessionId: session2.id,
                   callId: exec.callId,
                   tree: { id: id2, title, description, tasks: [], createdAt: Date.now() }
                 };
@@ -1172,12 +1177,12 @@ function installTools(ctx, config, storage) {
             if (args.title !== void 0 || args.description !== void 0)
               throw new TimelineError("Select accepts only an ID");
             const id2 = parseArgument(treeId, args.id, "id");
-            await storage.append(session, "plugin:timeline/select", (state) => {
+            await storage.append(session2, "plugin:timeline/select", (state) => {
               if (state.calls.some((call) => call.id === exec.callId)) return;
               if (!state.view.trees.some((tree) => tree.id === id2)) throw new TimelineError("Unknown task tree");
               return {
                 version: 1,
-                sessionId: session.id,
+                sessionId: session2.id,
                 callId: exec.callId,
                 treeId: id2
               };
@@ -1185,8 +1190,8 @@ function installTools(ctx, config, storage) {
           }
           return {
             content: JSON.stringify({
-              activeTree: storage.stateOf(session).view.activeTreeId,
-              trees: storage.stateOf(session).view.trees.map(({ id: id2, title }) => ({ id: id2, title }))
+              activeTree: storage.stateOf(session2).view.activeTreeId,
+              trees: storage.stateOf(session2).view.trees.map(({ id: id2, title }) => ({ id: id2, title }))
             })
           };
         },
@@ -1264,8 +1269,8 @@ function installTools(ctx, config, storage) {
       output: taskOutput,
       async execute(args, exec) {
         if (exec.agent === void 0) throw new TimelineError("timeline_tasks requires an agent session");
-        const session = await ownerOf(exec.agent.session);
-        if (!await ctx.sessions.flush(session))
+        const session2 = await ownerOf(exec.agent.session);
+        if (!await ctx.sessions.flush(session2))
           throw new TimelineError("Timeline requires durable session persistence", "TIMELINE_PERSISTENCE");
         const patches = parseArgument(
           patchSchema.array(),
@@ -1278,7 +1283,7 @@ function installTools(ctx, config, storage) {
         const requested = args.tree === void 0 ? void 0 : parseArgument(treeId, args.tree, "tree");
         let edited;
         let receipt = null;
-        await storage.append(session, "plugin:timeline/tree", (state) => {
+        await storage.append(session2, "plugin:timeline/tree", (state) => {
           const previous = state.calls.find((call) => call.id === exec.callId);
           if (previous !== void 0) {
             edited = previous.tree;
@@ -1301,13 +1306,13 @@ function installTools(ctx, config, storage) {
           receipt = taskReceipt(tree, tasks, patches, at);
           return {
             version: 1,
-            sessionId: session.id,
+            sessionId: session2.id,
             callId: exec.callId,
             tree: { ...tree, tasks: tasks.map((task2) => ({ ...task2, history: [] })), ...receipt === null ? {} : { lastTaskUpdate: at } },
             receipt
           };
         });
-        const { trees } = storage.stateOf(session).view;
+        const { trees } = storage.stateOf(session2).view;
         const current = trees.find((item) => item.id === edited);
         const progress = current && measureAll(current.tasks).get(null);
         return {
@@ -1530,12 +1535,12 @@ ${prompt}` : description;
         output,
         async execute(args, exec) {
           if (exec.agent === void 0) throw new TimelineError("timeline_reply requires an agent session");
-          const session = await ownerOf(exec.agent.session);
-          if (!await ctx.sessions.flush(session))
+          const session2 = await ownerOf(exec.agent.session);
+          if (!await ctx.sessions.flush(session2))
             throw new TimelineError("Timeline requires durable session persistence", "TIMELINE_PERSISTENCE");
           const id2 = parseArgument(annotationId, args.id, "id");
           const text = parseArgument(annotationText, args.text, "text");
-          await storage.append(session, "plugin:timeline/reply", (state) => {
+          await storage.append(session2, "plugin:timeline/reply", (state) => {
             const annotation2 = state.view.annotations.find((annotation3) => annotation3.id === id2);
             if (annotation2 === void 0) throw new TimelineError("Unknown user annotation");
             if (annotation2.reply !== null) {
@@ -1543,9 +1548,9 @@ ${prompt}` : description;
                 throw new TimelineError("A saved annotation reply cannot be replaced");
               return;
             }
-            return { version: 1, sessionId: session.id, id: id2, text, createdAt: Date.now() };
+            return { version: 1, sessionId: session2.id, id: id2, text, createdAt: Date.now() };
           });
-          const annotation = storage.stateOf(session).view.annotations.find((item) => item.id === id2);
+          const annotation = storage.stateOf(session2).view.annotations.find((item) => item.id === id2);
           return {
             content: JSON.stringify({
               annotation: id2,
@@ -2102,8 +2107,8 @@ function installReports(ctx, config, storage, owns) {
   );
   ctx.on(
     "session/event",
-    (session, event) => {
-      const entry = work.get(session.id);
+    (session2, event) => {
+      const entry = work.get(session2.id);
       if (entry === void 0) return;
       if ("surfaceOp" in event) entry.snapshotCurrent = false;
       if (event.type === "turn/end") entry.snapshot = void 0;
@@ -2412,9 +2417,9 @@ function installReminders(ctx, config, storage, owns) {
   const activity = /* @__PURE__ */ new Map();
   const urgent = /* @__PURE__ */ new Map();
   let disposed = false;
-  ctx.on("timeline/priority", (session) => {
+  ctx.on("timeline/priority", (session2) => {
     for (const agent of ctx.agents.list()) {
-      if (isWorker(agent) || agent.session.id !== session.id || agent.status !== "running" || !owns(agent)) continue;
+      if (isWorker(agent) || agent.session.id !== session2.id || agent.status !== "running" || !owns(agent)) continue;
       let state = urgent.get(agent);
       if (state === void 0) {
         state = { timer: void 0, pending: void 0 };
@@ -2438,7 +2443,7 @@ function installReminders(ctx, config, storage, owns) {
               {
                 type: "text",
                 text: `Timeline priority update: P0 changed. At the next safe checkpoint, prefer the highest-priority eligible work within the current goal.
-Eligible prioritized tasks: ${JSON.stringify(prioritizedTasks(storage.stateOf(session).view.trees))}`
+Eligible prioritized tasks: ${JSON.stringify(prioritizedTasks(storage.stateOf(session2).view.trees))}`
               }
             ]
           });
@@ -2517,7 +2522,6 @@ Eligible prioritized tasks: ${JSON.stringify(prioritizedTasks(storage.stateOf(se
 import assert2 from "node:assert/strict";
 import { createHash as createHash2 } from "node:crypto";
 import { Service } from "@deepseek-ai/cordis";
-import { appendPluginRecord } from "@deepseek-ai/dsh-session";
 import { createUserMessage as createUserMessage2 } from "@deepseek-ai/dsh-llm";
 
 // timeline/src/checkpoint.ts
@@ -2845,8 +2849,8 @@ var TimelineStorage = class extends Service {
    * @param session - the session whose plan or reports are affected.
    * @returns whether the Session is live with a persistence backend.
    */
-  available(session) {
-    return !this.closed && this.ctx.sessions.get(session.id) === session && this.ctx.get("sessionPersistence") !== void 0;
+  available(session2) {
+    return !this.closed && this.ctx.sessions.get(session2.id) === session2 && this.ctx.get("sessionPersistence") !== void 0;
   }
   enqueue(sessionId2, operation) {
     if (this.closed) return Promise.reject(new TimelineError("Timeline storage is closed", "TIMELINE_PERSISTENCE"));
@@ -2876,15 +2880,15 @@ var TimelineStorage = class extends Service {
       agent = restored?.agent;
     }
     if (agent === void 0) throw new Error("Open the conversation before editing Timeline");
-    const session = agent.session;
-    if (!await this.ctx.sessions.flush(session))
+    const session2 = agent.session;
+    if (!await this.ctx.sessions.flush(session2))
       throw new Error("Timeline requires durable session persistence");
     if (request.action === "import" || request.action === "remove") {
       const { result, notice } = await agent.runMaintenance((signal) => this.transfer(agent, request, signal));
       if (notice !== void 0) {
         try {
           agent.followup(notice);
-          if (request.action === "import" && !await this.ctx.sessions.flush(session))
+          if (request.action === "import" && !await this.ctx.sessions.flush(session2))
             throw new Error("Timeline continuation requires durable session persistence");
           result.notified = true;
         } catch (error) {
@@ -2894,17 +2898,17 @@ var TimelineStorage = class extends Service {
       return result;
     }
     if (request.action === "delivery") {
-      await this.append(session, "plugin:timeline/delivery", (state) => {
+      await this.append(session2, "plugin:timeline/delivery", (state) => {
         const annotation = state.view.annotations.find((item) => item.id === request.id);
         if (annotation?.control === void 0) throw new Error("Unknown Timeline control request");
         if (annotation.control.delivery !== "sending") return;
-        return { version: 1, sessionId: session.id, id: request.id, delivery: request.delivery };
+        return { version: 1, sessionId: session2.id, id: request.id, delivery: request.delivery };
       });
       return { action: "delivery" };
     }
-    if (request.action === "control") return this.control(session, request);
+    if (request.action === "control") return this.control(session2, request);
     if (request.action === "priority") {
-      await this.append(session, "plugin:timeline/priority", (state) => {
+      await this.append(session2, "plugin:timeline/priority", (state) => {
         const tree = state.view.trees.find((tree2) => tree2.id === request.tree);
         const task2 = tree?.tasks.find((task3) => task3.id === request.task);
         if (tree === void 0 || task2 === void 0 || task2.status === "retired")
@@ -2912,7 +2916,7 @@ var TimelineStorage = class extends Service {
         if (task2.priority === request.priority) return;
         return {
           version: 1,
-          sessionId: session.id,
+          sessionId: session2.id,
           treeId: request.tree,
           taskId: task2.id,
           priority: request.priority,
@@ -2923,7 +2927,7 @@ var TimelineStorage = class extends Service {
     }
     let saved;
     let context;
-    await this.append(session, "plugin:timeline/annotation", (state) => {
+    await this.append(session2, "plugin:timeline/annotation", (state) => {
       const existing = state.view.annotations.find((annotation) => annotation.id === request.id);
       if (existing !== void 0 && (existing.control !== void 0 || existing.text !== request.text || JSON.stringify(existing.target) !== JSON.stringify(request.target)))
         throw new Error("An annotation identity cannot be reused for different content");
@@ -2966,13 +2970,13 @@ var TimelineStorage = class extends Service {
         createdAt: Date.now(),
         reply: null
       };
-      return existing === void 0 ? { version: 1, sessionId: session.id, annotation: saved } : void 0;
+      return existing === void 0 ? { version: 1, sessionId: session2.id, annotation: saved } : void 0;
     });
     assert2(saved !== void 0 && context !== void 0, "Timeline annotation was not saved");
     return { action: "annotate", annotation: saved, context };
   }
   async transfer(agent, request, signal) {
-    const session = agent.session;
+    const session2 = agent.session;
     let notice;
     let result;
     if (request.action === "import") {
@@ -2982,7 +2986,7 @@ var TimelineStorage = class extends Service {
         newId("tree", request.copy ? createHash2("sha256").update(request.id).digest("hex") : digest)
       );
       let reused = false;
-      await this.append(session, "plugin:timeline/import", (state2) => {
+      await this.append(session2, "plugin:timeline/import", (state2) => {
         signal.throwIfAborted();
         const previous = state2.calls.find((call2) => call2.id === request.id);
         if (previous !== void 0) {
@@ -3012,7 +3016,7 @@ var TimelineStorage = class extends Service {
         const notice2 = request.continue ? createUserMessage2({ source: { kind: "user" }, content: [{ type: "text", text: noticeText }] }) : void 0;
         return {
           version: 1,
-          sessionId: session.id,
+          sessionId: session2.id,
           callId: request.id,
           tree: tree2,
           annotations: existing === void 0 ? restored.annotations : [],
@@ -3020,12 +3024,12 @@ var TimelineStorage = class extends Service {
           ...notice2 === void 0 ? {} : { continuation: { id: notice2.id, text: noticeText } }
         };
       });
-      await this.append(session, "plugin:timeline/import-ready", (state2) => {
+      await this.append(session2, "plugin:timeline/import-ready", (state2) => {
         if (state2.preparedImport?.callId !== request.id) return;
         signal.throwIfAborted();
-        return { version: 1, sessionId: session.id, callId: request.id };
+        return { version: 1, sessionId: session2.id, callId: request.id };
       });
-      const state = this.stateOf(session);
+      const state = this.stateOf(session2);
       const call = state.calls.find((item) => item.id === request.id);
       const tree = state.view.trees.find((item) => item.id === id2);
       assert2(call !== void 0 && tree !== void 0, "Timeline import was not published");
@@ -3045,7 +3049,7 @@ var TimelineStorage = class extends Service {
     } else {
       let removed = false;
       let draft = false;
-      await this.append(session, "plugin:timeline/remove", (state) => {
+      await this.append(session2, "plugin:timeline/remove", (state) => {
         signal.throwIfAborted();
         if (request.draft === true && state.hasTurn)
           throw new Error("This conversation has started. Remove the task tree from its menu instead.");
@@ -3061,7 +3065,7 @@ var TimelineStorage = class extends Service {
               text: `User removed task tree ${JSON.stringify(tree.title)} (${tree.id}) from this session. Leave it removed unless the user requests it again.`
             }]
           });
-        return { version: 1, sessionId: session.id, treeId: tree.id };
+        return { version: 1, sessionId: session2.id, treeId: tree.id };
       });
       result = { action: "remove", removed, notified: false, draft };
     }
@@ -3069,11 +3073,11 @@ var TimelineStorage = class extends Service {
     return { result, notice };
   }
   /** Save before admission. The write queue arbitrates duplicate requests from every Client. */
-  async control(session, request) {
+  async control(session2, request) {
     let saved;
     const update = { dispatch: false };
     let context = null;
-    await this.append(session, "plugin:timeline/annotation", (state) => {
+    await this.append(session2, "plugin:timeline/annotation", (state) => {
       const existing = state.view.annotations.find((item) => item.id === request.id);
       if (existing !== void 0 && (existing.control?.action !== request.intent || existing.text !== request.text || JSON.stringify(existing.target) !== JSON.stringify(request.target)))
         throw new Error("A request identity cannot be reused for different content");
@@ -3097,11 +3101,11 @@ var TimelineStorage = class extends Service {
         control: { action: request.intent, delivery: "sending", outcome: null }
       };
       update.dispatch = true;
-      return { version: 1, sessionId: session.id, annotation: saved };
+      return { version: 1, sessionId: session2.id, annotation: saved };
     });
     assert2(saved !== void 0, "Timeline request was not saved");
     const id2 = saved.id;
-    const current = this.stateOf(session).view.annotations.find((item) => item.id === id2);
+    const current = this.stateOf(session2).view.annotations.find((item) => item.id === id2);
     return {
       action: "control",
       annotation: current ?? saved,
@@ -3110,8 +3114,8 @@ var TimelineStorage = class extends Service {
     };
   }
   /** Read task, report, and activity state from the Session projection. */
-  stateOf(session) {
-    return this.projection.stateOf(session);
+  stateOf(session2) {
+    return this.projection.stateOf(session2);
   }
   /**
    * Serialize changes to one live Session and flush its append-only log.
@@ -3119,14 +3123,14 @@ var TimelineStorage = class extends Service {
    * @param type - discriminator of the record being written.
    * @param change - record or function that derives it from the latest state.
    */
-  append(session, type, change) {
-    return this.enqueue(session.id, async () => {
-      if (!this.available(session))
+  append(session2, type, change) {
+    return this.enqueue(session2.id, async () => {
+      if (!this.available(session2))
         throw new TimelineError("Timeline requires a live session with durable persistence", "TIMELINE_PERSISTENCE");
-      const previous = this.stateOf(session);
+      const previous = this.stateOf(session2);
       const data = typeof change === "function" ? change(previous) : change;
       if (data !== void 0) {
-        if (data.sessionId !== session.id) throw new TimelineError("Timeline update belongs to another session");
+        if (data.sessionId !== session2.id) throw new TimelineError("Timeline update belongs to another session");
         if (type === "plugin:timeline/annotation" && previous.view.annotations.length >= MAX_ANNOTATIONS || type === "plugin:timeline/import" && "annotations" in data && previous.view.annotations.length + data.annotations.length > MAX_ANNOTATIONS)
           throw new TimelineError(`Timeline can hold up to ${MAX_ANNOTATIONS} discussions per Session`);
         const serialized = JSON.stringify(data);
@@ -3136,19 +3140,19 @@ var TimelineStorage = class extends Service {
         if (type === "plugin:timeline/request") requestRecordSchema.parse(encoded);
         const next = type === "plugin:timeline/request" ? previous : foldRecord(previous, { type, data: encoded });
         if (type !== "plugin:timeline/request" && next === previous) throw new TimelineError("Invalid Timeline update");
-        const urgent2 = this.unflushed.get(session) === true || "priority" in data && changesUrgentPriority(previous, next, data);
-        appendPluginRecord(session, type, encoded);
-        this.unflushed.set(session, urgent2);
+        const urgent2 = this.unflushed.get(session2) === true || "priority" in data && changesUrgentPriority(previous, next, data);
+        appendPluginRecord(session2, type, encoded);
+        this.unflushed.set(session2, urgent2);
       }
-      const urgent = this.unflushed.get(session);
+      const urgent = this.unflushed.get(session2);
       if (urgent === void 0) return;
       try {
-        if (!await this.ctx.sessions.flush(session)) throw new Error("No Session persistence listener");
+        if (!await this.ctx.sessions.flush(session2)) throw new Error("No Session persistence listener");
       } catch (error) {
         throw new TimelineError("Timeline could not save the Session. Check storage and retry.", "TIMELINE_PERSISTENCE", { cause: error });
       }
-      this.unflushed.delete(session);
-      if (urgent) this.ctx.emit("timeline/priority", session);
+      this.unflushed.delete(session2);
+      if (urgent) this.ctx.emit("timeline/priority", session2);
     });
   }
 };
@@ -3227,10 +3231,10 @@ var TIMELINE_CONFLICTS = {
 };
 
 // timeline/src/group-plan.ts
-function publishGroupPlan(storage, session, plan) {
+function publishGroupPlan(storage, session2, plan) {
   const id2 = treeId.parse(`mek-group-${plan.id}`);
   const itemId = taskId.parse("assignment");
-  return storage.append(session, "plugin:timeline/tree", (state) => {
+  return storage.append(session2, "plugin:timeline/tree", (state) => {
     const tree = state.view.trees.find((item) => item.id === id2);
     const previous = tree?.tasks.find((item) => item.id === itemId);
     const { title, description, status, note, details } = plan;
@@ -3248,7 +3252,7 @@ function publishGroupPlan(storage, session, plan) {
     }], at, Math.max(1, tree?.tasks.length ?? 0) + (tree && !previous ? 1 : 0));
     return {
       version: 1,
-      sessionId: session.id,
+      sessionId: session2.id,
       callId: id2,
       tree: { id: id2, title, description, tasks, createdAt: tree?.createdAt ?? at, lastTaskUpdate: at }
     };
@@ -3300,7 +3304,7 @@ async function apply(ctx, input) {
     browserLanguage = language;
   });
   installTools(ctx, config, storage);
-  ctx.provide("mekTimelineGroupPlan", (session, plan) => publishGroupPlan(storage, session, plan));
+  ctx.provide("mekTimelineGroupPlan", (session2, plan) => publishGroupPlan(storage, session2, plan));
   ctx.provide("mekTimelineShared", true);
   const owns = planningOwner(ctx);
   installDelegation(ctx, owns);

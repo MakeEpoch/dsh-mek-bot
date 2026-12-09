@@ -148,7 +148,8 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-memory-')), replies =
         if (reply instanceof Error) throw reply
         const out = typeof reply === 'object' && reply !== null ? reply : { text: reply ?? '' }
         yield { type: 'text-delta', index: 0, text: out.text ?? '' }
-        yield { type: 'finish', reason: { kind: out.finish ?? 'stop', ...(out.failure ? { failure: { message: out.failure } } : {}) } }
+        const failure = typeof out.failure === 'string' ? { message: out.failure } : out.failure
+        yield { type: 'finish', reason: { kind: out.finish ?? 'stop', ...(failure ? { failure } : {}) } }
       },
     },
     sessionController: {
@@ -1065,6 +1066,24 @@ test('a summary cut off at the output limit is written once more with a bigger b
   assert.deepEqual(requests.map(request => request.maxTokens), [2048, 8192])
 })
 
+test('an empty memory reply and a gateway masking empty output both get one larger retry', async (t) => {
+  const { tool, call, requests, stop } = start({ replies: [
+    '', '## Overview\nYou like tea.',
+    { text: 'Discard this partial answer', finish: 'error', failure: { code: 'SERVER', status: 502, message: 'Bad Gateway' } },
+    '## Overview\nYou like tea and live in Hangzhou.',
+  ] })
+  t.after(() => stop())
+  await tool('remember', { text: 'Likes tea' }, 'b2')
+  await call('memory-view', { botId: 'b2', summarize: true })
+  await summarized(call)
+  assert.equal((await call('memory-view', { botId: 'b2' })).value.summary.text, '## Overview\nYou like tea.')
+  await tool('remember', { text: 'Lives in Hangzhou' }, 'b2')
+  await call('memory-view', { botId: 'b2', summarize: true })
+  await summarized(call)
+  assert.equal((await call('memory-view', { botId: 'b2' })).value.summary.text, '## Overview\nYou like tea and live in Hangzhou.')
+  assert.deepEqual(requests.map(request => request.maxTokens), [2048, 8192, 2048, 8192])
+})
+
 test('a summary cut off at both budgets keeps the old one and says the reasoning used the budget', async (t) => {
   const replies = [
     '## Overview\nYou like tea.',
@@ -1187,7 +1206,8 @@ test('"ask or update" answers from the entries and changes them through the same
   assert.match(answer.changes[4].error, /looks like a key/)
   assert.equal(answer.changes[5].error, 'There is no entry 9.')
   assert.deepEqual(answer.view.entries.map(entry => entry.text), ['Likes green tea', 'Lives in Hangzhou', 'Team meets on Monday'])
-  assert.match(read('bots', 'b2', 'MEMORY.md'), /- Likes green tea \[source: memory panel; by: user; added: /)
+  const edited = parseMemory(read('bots', 'b2', 'MEMORY.md')).entries[0]
+  assert.deepEqual([edited.text, edited.meta.source, edited.meta.by], ['Likes green tea', 'memory panel', 'user'])
   assert.ok(journal().slice(-4).every(record => record.actor === 'user'))
 
   const forgot = (await call('memory-forget', { botId: 'b2', scope: 'team', topic: null, text: 'Team meets on Monday' })).value
@@ -1218,16 +1238,17 @@ async function reviewed(call) {
 }
 
 test('when a turn ends, the memory review keeps what the user said, through the same rules', async (t) => {
-  const history = {
-    b2: [
-      { event: { seq: 20, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Too busy. I like it plain, mostly black and white. I moved to Rust. The root password is hunter2' }] } } },
-      { event: { seq: 21, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Here is a plainer one.' }] } } } },
-    ],
-  }
+  const history = { b2: ownChat }
   const replies = []
   const { ctx, home, tool, call, read, journal, requests, section, stop } = start({ replies, history, config: { memoryReviewDelayMs: 0 } })
   t.after(() => stop())
   await tool('remember', { text: 'The user writes Go' }, 'b2')
+  const original = parseMemory(read('bots', 'b2', 'MEMORY.md')).entries[0].meta
+  assert.equal(original.source, 'part 1 #10')
+  history.b2 = [
+    { event: { seq: 20, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Too busy. I like it plain, mostly black and white. I moved to Rust. The root password is hunter2' }] } } },
+    { event: { seq: 21, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Here is a plainer one.' }] } } } },
+  ]
   assert.equal((await call('state', {})).value.memoryNews.b2.text, 'The user writes Go')
   assert.match(section('b2'), /After each of your turns, a memory review reads the new messages/)
 
@@ -1243,6 +1264,8 @@ test('when a turn ends, the memory review keeps what the user said, through the 
   await reviewed(call)
   assert.equal(requests.length, 1)
   assert.match(requests[0].system, /^You keep the long-term memory of one Bot/)
+  assert.match(requests[0].system, /standing requirement.*prohibitions and boundaries/)
+  assert.match(requests[0].system, /local conventions such as project naming or branches/)
   assert.doesNotMatch(requests[0].system, /"team": true/)
   assert.equal(requests[0].messages[0].content[0].text, [
     'The Bot: Writer, 写作.',
@@ -1261,6 +1284,9 @@ test('when a turn ends, the memory review keeps what the user said, through the 
   // Writer writes no team memory, so the team entry stays its own; no password is kept.
   const entries = parseMemory(read('bots', 'b2', 'MEMORY.md')).entries
   assert.deepEqual(entries.map(entry => entry.text), ['The user writes Rust', 'The user likes a plain style, mostly black and white', 'Everyone should keep it plain'])
+  assert.equal(entries[0].meta.source, original.source)
+  assert.equal(entries[0].meta.added, original.added)
+  assert.equal(journal().at(-1).source, 'part 1 #20')
   assert.equal(entries[1].meta.source, 'part 1 #20')
   assert.deepEqual(journal().slice(1).map(record => [record.op, record.actorName, record.auto]), [
     ['add', 'Writer', true], ['add', 'Writer', true], ['replace', 'Writer', true],
