@@ -42,6 +42,24 @@ test('project boards use stable session membership and keep old Bot cards with t
   assert.deepEqual(await board.listCards({ projectId: 'alpha', sessionIds: ['new-chat', 'unregistered'] }), [])
 })
 
+test('project cards expose tree acceptance times for completed work, including legacy trees', async () => {
+  const { board, rt, source } = setup()
+  const tree = { owner: 'helper', originSessionId: 'old-chat', createdAt: 10, updatedAt: 90, status: 'completed' }
+  const roots = Object.fromEntries(Object.entries({
+    legacy: tree,
+    renamed: { ...tree, acceptedAt: 70, updatedAt: 120 },
+    active: { ...tree, status: 'running' },
+    archived: { ...tree, status: 'archived' },
+    undated: { ...tree, updatedAt: undefined },
+  }).map(([id, item]) => [id, { id, ...item }]))
+  rt.state.mekTasks = { roots }
+  rt.mekTaskView = id => roots[id]
+  const cards = (await board.listCards(source('alpha'))).filter(card => card.id in roots)
+  assert.deepEqual(Object.fromEntries(cards.map(card => [card.id, card.acceptedAt])), {
+    legacy: 90, renamed: 70, active: undefined, archived: undefined, undated: undefined,
+  })
+})
+
 test('a linked dispatch admits one existing Bot card and a different board cannot operate on it', async () => {
   const { board, source, rt, todos } = setup()
   const operations = []

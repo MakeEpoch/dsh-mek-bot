@@ -214,9 +214,11 @@ export function install(rt) {
       const task = rt.mekTaskView(root.id)
       if (!task) continue
       const room = roomOfPart(root.originSessionId)
+      const acceptedAt = task.acceptedAt ?? task.updatedAt
       result.push({ id: root.id, targetId: room?.id ?? root.owner, originSessionId: origin, sessionId: origin,
         title: task.title, instruction: task.goal, criteria: task.criteria, column: taskColumn(task),
         report: reportOf(task), createdAt: task.createdAt, groupTimeline: room && task.groupTimelines?.[room.id],
+        ...(task.status === 'completed' && Number.isFinite(acceptedAt) && acceptedAt > 0 ? { acceptedAt } : {}),
         ...(['cancelled', 'archived'].includes(task.status) ? { archivedAt: task.updatedAt } : {}) })
     }
     return result

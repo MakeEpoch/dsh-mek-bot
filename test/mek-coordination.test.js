@@ -1395,11 +1395,19 @@ test('accepted steps and the final outcome retain their title and require checke
   assert.equal(task(h).status, 'completed')
   assert.equal(task(h).title, 'Prepare editor design')
   assert.equal(task(h).summary, 'Delivered and checked the design.')
+  const acceptedAt = task(h).updatedAt
+  assert.equal(task(h).acceptedAt, acceptedAt)
   await assert.rejects(h.tool('b', 'name_bot_task', { task_id: root.id, title: 'Own title' }), /Only the task owner/)
   await h.tool('a', 'name_bot_task', { task_id: root.id, title: 'Reviewed editor entry design' })
   assert.equal(task(h).title, 'Reviewed editor entry design')
   assert.equal(task(h).goal, root.goal)
   assert.equal(task(h).status, 'completed', 'correcting a title must not reopen accepted work')
+  assert.equal(task(h).acceptedAt, acceptedAt)
+  const stored = h.rt.state.mekTasks.roots[root.id]
+  delete stored.acceptedAt
+  stored.updatedAt = 100
+  await h.tool('a', 'name_bot_task', { task_id: root.id, title: 'Legacy design' })
+  assert.equal(task(h).acceptedAt, 100)
 })
 
 // A waiting browser handoff is the shape that stranded PostFaro/chat work: the

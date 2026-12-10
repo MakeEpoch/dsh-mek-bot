@@ -972,7 +972,10 @@ export function install(rt) {
   }, async ({ task_id, title }, _exec, self) => {
     const root = rootOf(task_id)
     if (!root || root.owner !== self) refuse('Only the task owner can change its title.')
-    root.title = taskTitle(title); root.updatedAt = Date.now()
+    root.title = taskTitle(title)
+    // Older completed trees stored the acceptance time only in updatedAt.
+    if (root.status === 'completed') root.acceptedAt ??= root.updatedAt
+    root.updatedAt = Date.now()
     await save(); announce('renamed', root)
     return JSON.stringify({ id: root.id, title: root.title, status: root.status })
   })
@@ -1179,6 +1182,7 @@ export function install(rt) {
     root.checks = checks
     for (const item of work) if (item.status === 'review') item.status = 'completed'
     root.status = 'completed'; root.summary = String(summary); root.updatedAt = Date.now()
+    root.acceptedAt = root.updatedAt
     rt.mekTodoEnded?.(root, todoAcceptance)
     await save()
     rt.mekPolicyEnded?.(root.id)
