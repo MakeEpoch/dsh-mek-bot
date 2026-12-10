@@ -12,7 +12,7 @@ function taskColumn(entry, children) {
   const { record, kind } = entry
   if (closed.has(record.status ?? record.state)) return 'closed'
   if (record.status === 'completed') return 'done'
-  if (kind === 'schedule' || (kind === 'todo' && !record.startRequested)) return 'todo'
+  if (kind === 'schedule' || record.status === 'needs_start' || (kind === 'todo' && !record.startRequested)) return 'todo'
   if (record.status === 'review') return 'review'
   if (kind === 'todo' && !record.paused && record.startRequested && children.length > 0 && children.every(item => item.status === 'completed')) return 'review'
   return 'doing'

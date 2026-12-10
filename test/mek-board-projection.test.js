@@ -16,11 +16,13 @@ test('board keeps shared plans scoped to their owner and uses formal review stat
   const report = card('reported', { startRequested: true, status: 'review', reviewer: 'user' })
   const cancelled = card('cancelled', { status: 'cancelled' })
   const groupCard = card('group', { roomId: 'room', startRequested: true })
+  const unassigned = card('unassigned', { status: 'needs_start' })
   const board = projectBoard({
-    target: 'bot', plans: [entry(pending), entry(cancelled)], tasks: [waiting, accepted, report, groupCard].map(record => entry(record)),
+    target: 'bot', plans: [entry(pending), entry(cancelled)], tasks: [...[waiting, accepted, report, groupCard].map(record => entry(record)), entry(unassigned, 'legacy')],
     todos: [pending, waiting, accepted, report, groupCard, cancelled],
   }, [], ['session'], false)
-  deepEqual(Object.values(board).map(column => column.map(item => item.record.id)), [['next'], ['pending-answer'], ['reported'], ['accepted'], ['cancelled']])
+  deepEqual(board.todo.map(item => item.record.id).sort(), ['next', 'unassigned'])
+  deepEqual(Object.values(board).slice(1).map(column => column.map(item => item.record.id)), [['pending-answer'], ['reported'], ['accepted'], ['cancelled']])
   equal(board.doing[0].needsMe, true)
   equal(board.review[0].needsMe, true)
 })

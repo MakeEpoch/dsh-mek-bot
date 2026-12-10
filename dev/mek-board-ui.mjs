@@ -43,6 +43,7 @@ try {
     if (!await tab.isVisible()) await scene.locator('.mek-team-tools').getByRole('button', { name: /^(Tasks|任务)$/ }).click()
     if (await tab.getAttribute('aria-selected') !== 'true') await tab.click()
     await scene.locator('[data-board-column="todo"]').waitFor()
+    assert.equal(await scene.getByRole('tab', { name: /^(Timeline|时间线)$/ }).count(), 0)
   }
   const card = (id, column) => scene.locator(`[data-board-column="${column}"] [data-board-card="${id}"]`)
   const details = scene.locator('.mek-board-detail')
@@ -81,6 +82,15 @@ try {
     assert.equal(await expanded.locator('[data-board-column]').count(), 4)
     const boxes = await Promise.all((await expanded.locator('[data-board-column]').all()).map(column => column.boundingBox()))
     assert.ok(boxes.every((box, index) => box && box.y === boxes[0].y && (index === 0 || box.x > boxes[index - 1].x)), 'Expanded layout renders four horizontal columns')
+    await page.setViewportSize({ width: 390, height: 844 })
+    const mobile = await expanded.locator('[data-board-column]').evaluateAll(columns => columns.map(column => {
+      const { x, y, right } = column.getBoundingClientRect()
+      return { x, y, right }
+    }))
+    assert.ok(mobile.every((box, index) => box.x === mobile[0].x && box.right <= 390 && (index === 0 || box.y > mobile[index - 1].y)), 'Expanded board stacks within the mobile viewport')
+    const emptyLane = expanded.locator('[data-board-column][data-empty]').first()
+    assert.ok((await emptyLane.boundingBox()).height < 45, 'Mobile empty lanes fit on one row')
+    await page.setViewportSize({ width: 1380, height: 950 })
     const privateTitle = `Private board fixture ${suffix}`
     await expanded.getByRole('button', { name: 'Close expanded board' }).click()
     await scene.getByRole('button', { name: 'Add card', exact: true }).click()

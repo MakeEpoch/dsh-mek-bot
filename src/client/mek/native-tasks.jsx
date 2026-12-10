@@ -1,10 +1,5 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { language } from '../i18n.js'
 import { createSource } from '../sources.js'
-import { currentPart } from '../text.js'
 import { createBoardCards } from './timeline-history.js'
-
-const text = (en, zh) => language().startsWith('zh') ? zh : en
 
 export function createNativeTasks(ctx) {
   const availability = createSource(null)
@@ -47,41 +42,3 @@ export function createNativeTasks(ctx) {
   })
   return availability
 }
-
-export function NativeTodoPanel({ owner, group, timeline, ctx }) {
-  const current = currentPart(owner)
-  const earlier = ((group ? owner.ownParts : owner.parts) ?? []).filter(id => id !== current)
-  const [selected, select] = useState('')
-  const [restoring, setRestoring] = useState(false)
-  const [error, setError] = useState('')
-  const active = useRef(true)
-  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
-  const target = earlier.includes(selected) ? selected : current
-  const archives = useSyncExternalStore(timeline.subscribeArchives, timeline.getArchives)
-  const archived = archives?.includes(target)
-  const hasAutomation = ctx.slots.entries?.('main').some(entry => entry.options?.key === 'schedules')
-  const open = async () => {
-    setError('')
-    if (archived) setRestoring(true)
-    try {
-      if (archived) await ctx.uiWorkspace.unarchiveSession(target)
-      if (active.current) timeline.openTimeline(target)
-    } catch (failure) { if (active.current) setError(failure.message) }
-    finally { if (archived && active.current) setRestoring(false) }
-  }
-  return <section className="mek-task-panel" aria-label={text('Timeline', '时间线')}>
-    {earlier.length > 0 && <label className="mek-native-task-session">{text('Conversation part', '会话段')}
-      <select value={target === current ? '' : target} disabled={restoring} onChange={event => { select(event.target.value); setError('') }}>
-        <option value="">{text('Current part', '当前会话段')}</option>
-        {earlier.map((id, index) => <option key={id} value={id}>{text('Part', '会话段')} {index + 1}</option>)}
-      </select>
-    </label>}
-    <div className="mek-native-task-actions">
-      <button type="button" className="bt-soft" disabled={restoring} onClick={() => void open()}>{archived ? text('Restore session and open Timeline', '恢复会话并打开任务树') : text('Open Timeline in DSH', '在 DSH 中打开任务树')} ↗</button>
-      {hasAutomation && <button type="button" className="bt-soft" disabled={restoring} onClick={() => ctx.layout.selectPanel('schedules')}>{text('Open Automation in DSH', '在 DSH 中打开自动化')} ↗</button>}
-    </div>
-    {error && <p role="alert">{error}</p>}
-  </section>
-}
-
-export const NATIVE_TASK_CSS = '.mek-native-task-session,.mek-native-task-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.mek-native-task-session{margin-bottom:12px}.mek-native-task-session select{min-width:0;max-width:100%;color:inherit;background:var(--bt-surface);border:1px solid var(--bt-line);border-radius:6px;padding:4px 8px}'

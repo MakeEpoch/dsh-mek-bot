@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronRightIcon, CloseIcon, ExpandIcon, PlusIcon, SlidersIcon } from '../icons.js'
 import { language } from '../i18n.js'
 import { useEscape } from '../overlay-hooks.js'
 import { currentPart } from '../text.js'
@@ -58,13 +59,13 @@ function TimelineDetails({ card, timeline, ctx }) {
 function boardStatus(entry) {
   const { record, kind } = entry
   if (kind === 'timeline') return ({
-    pending: text('Planned', '未开始'), active: text('Working', '进行中'), blocked: text('Blocked', '被阻塞'),
+    blocked: text('Blocked', '被阻塞'),
     paused: text('Paused', '已暂停'), done: text('Plan complete', '计划已完成'), retired: text('Retired', '已停止'),
   })[record.status]
   if (kind === 'schedule') return scheduleSummary(record)
   if (record.status === 'waiting') return text('Waiting for prerequisites', '等待前置任务')
   if (record.status === 'paused') return text('Paused', '已暂停')
-  if (record.status === 'pending') return null
+  if (['pending', 'running', 'review', 'completed'].includes(record.status)) return null
   return taskStatus(record.status)
 }
 
@@ -72,11 +73,11 @@ function BoardTile({ entry, owner, roster, readOnly, busy, select, start, shift,
   const { record, kind, column } = entry
   const worker = record.worker ?? record.assignee ?? record.owner ?? record.coordinator
   const name = roster.byId[worker]?.name ?? (kind === 'todo' && !worker ? owner?.name : null)
-  const reviewer = column === 'review' && (record.reviewer === 'user' ? text('You review', '由你验收') :
-    record.reviewer === 'coordinator' ? text('Coordinator reviews', '由管理员验收') : undefined)
+  const reviewer = column === 'review' && record.reviewer === 'coordinator' ? text('Coordinator reviews', '由管理员验收') : undefined
   const predecessor = record.status === 'waiting' && record.predecessors?.find(item => item.status !== 'completed')
   const status = boardStatus(entry)
-  const summary = record.assignment?.report?.summary ?? record.acceptance?.summary ?? record.assignment?.result
+  const summary = record.acceptance?.summary ?? record.assignment?.report?.summary ?? record.assignment?.result
+  const attention = entry.needsMe && (column === 'review' ? text('Your review', '由你验收') : text('Needs you', '需要你'))
   const draggable = !readOnly && kind === 'todo' && column === 'todo'
   return <article className="mek-board-card" data-board-card={record.id} data-board-kind={kind}
     draggable={draggable} onDragStart={draggable ? event => drag(event, record.id) : undefined}
@@ -84,16 +85,16 @@ function BoardTile({ entry, owner, roster, readOnly, busy, select, start, shift,
     onDrop={draggable ? event => drop(event, record.id) : undefined}>
     <button type="button" className="mek-board-card-main" onClick={select}
       aria-label={record.title ?? record.summary}>
-      <strong>{record.title ?? record.summary}</strong>
+      <span className="mek-board-card-title"><strong>{record.title ?? record.summary}</strong><ChevronRightIcon /></span>
       {summary && <span className="mek-board-summary">{summary}</span>}
-      <span className="mek-board-card-meta">
+      {(name || kind === 'timeline' || status || reviewer || predecessor || attention) && <span className="mek-board-card-meta">
         {name && <span>{name}</span>}
         {kind === 'timeline' && <span>{text('Task tree', '任务树')}</span>}
-        {status && <span>{status}</span>}
+        {status && <span className="mek-board-state">{status}</span>}
         {reviewer && <span>{reviewer}</span>}
         {predecessor && <span>{predecessor.title}</span>}
-      </span>
-      {entry.needsMe && <span className="mek-board-attention">{text('Needs you', '需要你')}</span>}
+        {attention && <span className="mek-board-attention">{attention}</span>}
+      </span>}
     </button>
     {draggable && <div className="mek-board-card-actions">
       <button type="button" className="bt-soft" disabled={busy || record.ready === false || record.status === 'waiting' || record.paused} onClick={start}>{text('Start', '开始')}</button>
@@ -130,6 +131,8 @@ export function ConversationTaskBoard({ team, ctx, sessionId, owner, group, time
   const parallel = roster.boards?.[view.target]?.parallel ?? 0
   const readOnly = Boolean(roster.readOnly)
   const needsMe = cards.filter(entry => entry.needsMe).length
+  const expandLabel = modal ? text('Close expanded board', '收起看板') : text('Expand board', '展开看板')
+  const settingsLabel = text('Board settings', '看板设置')
   const workers = group ? (owner?.members ?? []).map(id => roster.byId[id]).filter(Boolean) : []
   const defaultWorker = group ? owner?.admin : owner?.id
   const dependencies = view.todos.filter(task => !task.parentId && task.id !== selected?.record.id && (group ? task.roomId === view.target : task.botId === view.target))
@@ -178,15 +181,12 @@ export function ConversationTaskBoard({ team, ctx, sessionId, owner, group, time
   }
   const content = <section ref={boardRoot} className="mek-task-panel mek-board" aria-label={text('Task board', '任务看板')} data-board-expanded={modal || undefined}>
     <header className="mek-board-toolbar">
-      <div className="mek-board-toolbar-main">
-        <strong>{text('Task board', '任务看板')}</strong>
-        {owner?.name && <span>{owner.name}</span>}
-      </div>
+      {modal && <strong className="mek-board-title">{owner?.name ?? text('Task board', '任务看板')}</strong>}
       <div className="mek-board-toolbar-actions">
-        <button type="button" className="bt-soft" aria-pressed={onlyMine} onClick={() => { setOnlyMine(!onlyMine); closeCard() }}>{text('Needs me', '需要我')}{needsMe > 0 && ` · ${needsMe}`}</button>
-        {!readOnly && <button type="button" className="bt-soft" aria-expanded={settings} onClick={() => setSettings(!settings)}>{text('Board settings', '看板设置')}</button>}
-        {!readOnly && <button type="button" className="bt-soft mek-board-primary" onClick={() => { closeCard(); setMode('new') }}>{text('Add card', '新建卡片')}</button>}
-        <button type="button" className="bt-soft" onClick={expand}>{modal ? text('Close expanded board', '收起看板') : text('Expand board', '展开看板')}</button>
+        <button type="button" className="bt-soft bt-soft-sm mek-board-filter" aria-pressed={onlyMine} onClick={() => { setOnlyMine(!onlyMine); closeCard() }}>{text('Needs me', '需要我')}{needsMe > 0 && <span>{needsMe}</span>}</button>
+        {!readOnly && <button type="button" className="bt-soft bt-soft-sm mek-board-primary" onClick={() => { closeCard(); setMode('new') }}><PlusIcon />{text('Add card', '新建卡片')}</button>}
+        {!readOnly && <button type="button" className="bt-soft bt-soft-sm mek-board-icon" aria-expanded={settings} aria-label={settingsLabel} title={settingsLabel} onClick={() => setSettings(!settings)}><SlidersIcon /></button>}
+        <button type="button" className="bt-soft bt-soft-sm mek-board-icon" aria-label={expandLabel} title={expandLabel} onClick={expand}>{modal ? <CloseIcon /> : <ExpandIcon />}</button>
       </div>
     </header>
     {settings && !readOnly && <form className="mek-board-settings" onSubmit={event => {
@@ -224,11 +224,10 @@ export function ConversationTaskBoard({ team, ctx, sessionId, owner, group, time
         {boardColumns.map(({ id, title }) => {
           const list = onlyMine ? columns[id].filter(entry => entry.needsMe) : columns[id]
           const limit = limits[id] ?? 12
-          return <section key={id} className="mek-board-column" aria-label={text(...title)} data-board-column={id}
+          return <section key={id} className="mek-board-column" aria-label={text(...title)} data-board-column={id} data-empty={list.length === 0 || undefined}
             onDragOver={id === 'doing' ? event => { if (dragged.current) event.preventDefault() } : undefined}
             onDrop={id === 'doing' ? dropStart : undefined}>
-            <h2>{text(...title)} <span>{list.length}</span></h2>
-            {list.length === 0 && <span className="mek-board-empty">{text('No cards', '暂无卡片')}</span>}
+            <h2>{text(...title)} <span className="mek-board-count">{list.length}</span></h2>
             {list.slice(0, limit).map(renderTile)}
             {list.length > limit && <button type="button" className="bt-soft" onClick={() => setLimits(value => ({ ...value, [id]: limit + 12 }))}>{text('Show more', '显示更多')}</button>}
           </section>
@@ -248,30 +247,43 @@ export function ConversationTaskBoard({ team, ctx, sessionId, owner, group, time
 }
 
 export const BOARD_CSS = `
-.mek-board{display:flex;flex-direction:column;gap:12px;min-width:0;color:var(--bt-ink);font:inherit}
-.mek-board-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--bt-line)}
-.mek-board-toolbar-main{display:grid;gap:3px;min-width:0}
-.mek-board-toolbar-main strong{font-size:15px;font-weight:650}
-.mek-board-toolbar-main>span{color:var(--bt-ink-2);overflow-wrap:anywhere}
+.mek-board{display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--bt-ink);font:inherit}
+.mek-board-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--bt-line)}
+.mek-board-title{font-size:15px;font-weight:650;min-width:0;overflow-wrap:anywhere}
 .mek-board-toolbar-actions,.mek-board-settings,.mek-board-card-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mek-board-toolbar-actions{flex:1;justify-content:flex-end;min-width:0}
+.mek-board-filter{display:inline-flex;align-items:center;gap:5px;margin-inline-end:auto}
+.mek-board-dialog .mek-board-filter{margin-inline-end:0}
+.mek-board-filter>span,.mek-board-count{font-variant-numeric:tabular-nums}
+.mek-board-icon,.mek-board-primary{display:inline-flex;align-items:center;justify-content:center;gap:3px}
+.mek-board-icon{width:28px;padding:0;background:transparent}
+.mek-board-icon:hover,.mek-board-icon[aria-expanded=true]{background:var(--bt-hover)}
+.mek-board-primary>svg{width:14px;height:14px}
 .mek-board .mek-board-primary{color:var(--bt-accent-ink);background:var(--bt-accent)}
+.mek-board .mek-board-primary:hover{background:color-mix(in srgb,var(--bt-accent) 90%,var(--bt-ink))}
 .mek-board button[aria-pressed=true]{color:var(--bt-accent);background:var(--bt-hover)}
 .mek-board-settings{border:1px solid var(--bt-line);border-radius:10px;padding:10px}
 .mek-board-settings label{display:inline-flex;align-items:center;gap:6px}
 .mek-board-settings input[type=number]{width:54px;box-sizing:border-box;color:inherit;background:var(--bt-card);border:1px solid var(--bt-line);border-radius:6px;padding:5px}
-.mek-board-columns{display:grid;gap:10px;min-width:0}
-.mek-board-column{display:flex;flex-direction:column;gap:8px;min-width:0;padding:9px;background:var(--bt-hover);border-radius:12px}
-.mek-board-column>h2{margin:0 0 2px;padding:2px;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:6px}
-.mek-board-column>h2>span{font-size:11px;color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
-.mek-board-card{border:1px solid var(--bt-line-2);background:var(--bt-main);border-radius:10px;min-width:0}
-.mek-board-card-main{width:100%;min-width:0;display:grid;gap:7px;padding:10px;background:transparent;color:inherit;border:0;font:inherit;text-align:start;cursor:pointer;border-radius:inherit;overflow-wrap:anywhere}
+.mek-board-columns{display:grid;gap:8px;min-width:0}
+.mek-board-column{display:flex;flex-direction:column;gap:5px;min-width:0;padding:7px;background:color-mix(in srgb,var(--bt-hover) 60%,var(--bt-main));border:1px solid var(--bt-line);border-radius:10px}
+.mek-board-column>h2{margin:0;padding:2px 3px;font-size:12px;font-weight:650;display:flex;align-items:center;gap:6px}
+.mek-board-column>h2::before{content:'';display:block;width:6px;height:6px;flex:none;border-radius:50%;background:var(--bt-ink-3)}
+.mek-board-column:is([data-board-column=doing],[data-board-column=review]):not([data-empty])>h2::before{background:var(--bt-accent)}
+.mek-board-column[data-empty]>h2{color:var(--bt-ink-2);font-weight:500}
+.mek-board-count{margin-inline-start:auto;color:var(--bt-ink-2);font-size:11px}
+.mek-board-card{border:1px solid var(--bt-line);background:var(--bt-main);border-radius:8px;min-width:0}
+.mek-board-card-main{width:100%;min-width:0;display:grid;gap:4px;padding:8px 9px;background:transparent;color:inherit;border:0;font:inherit;text-align:start;cursor:pointer;border-radius:inherit;overflow-wrap:anywhere}
 .mek-board-card-main:hover{background:var(--bt-hover)}
-.mek-board-card-main>strong{font-size:13px;font-weight:600}
-.mek-board-card-meta{display:flex;flex-wrap:wrap;gap:4px 8px;color:var(--bt-ink-2);font-size:11px}
+.mek-board-card-title{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.mek-board-card-title>strong{font-size:13px;font-weight:600;line-height:1.35}
+.mek-board-card-title>svg{color:var(--bt-ink-3);flex:none;margin-top:2px}
+.mek-board-card-meta{display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;color:var(--bt-ink-2);font-size:11px}
+.mek-board-state,.mek-board-attention{padding:1px 5px;border-radius:4px;background:var(--bt-hover)}
 .mek-board-summary{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--bt-ink-2)}
-.mek-board-attention{justify-self:start;color:var(--bt-accent);font-size:11px;font-weight:600}
-.mek-board-card-actions{padding:0 9px 8px}
-.mek-board-empty{padding:6px 2px;color:var(--bt-ink-2);font-size:12px}
+.mek-board-attention{color:var(--bt-accent);font-weight:600}
+.mek-board-card-actions{padding:0 8px 6px}
+.mek-board-card-actions .bt-soft{height:27px;padding:0 9px;font-size:12px}
 .mek-board-closed{display:grid;gap:7px}.mek-board-closed summary{cursor:pointer;padding:5px 3px;color:var(--bt-ink-2)}
 .mek-board-detail{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
 .mek-board-detail>.bt-soft{align-self:flex-start}
@@ -280,7 +292,7 @@ export const BOARD_CSS = `
 .mek-board-dialog::backdrop{background:color-mix(in srgb,var(--bt-ink) 26%,transparent)}
 .mek-board-dialog .mek-board{font-size:13px}
 .mek-board-dialog .mek-board-columns{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
-.mek-board-dialog .mek-board-column{min-height:155px}
+.mek-board-dialog .mek-board-column{min-height:120px}
 .mek-board-dialog .mek-board-detail{width:min(100%,700px);align-self:center}
 @media(max-width:780px){.mek-board-dialog .mek-board-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.mek-board-dialog .mek-board-columns{grid-template-columns:minmax(0,1fr)}.mek-board-dialog .mek-board-column{min-height:0}}

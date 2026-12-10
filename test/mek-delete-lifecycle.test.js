@@ -191,6 +191,7 @@ try {
  assert.equal(document.querySelector('[data-board-card="todo-child"]'),null,'a progress-only child stays within its parent card')
  assert.ok(document.querySelector('[data-board-column="todo"] [data-board-card="todo-future"]'))
  assert.ok(document.querySelector('[data-bot-id="main"] .mek-nav-avatar > .mek-nav-unread'))
+ assert.deepEqual([...document.querySelectorAll('.bt-tabs [data-unread]')].map(tab => tab.textContent), ['Task board'])
  await click('[data-board-card="todo-root"] .mek-board-card-main')
  assert.ok(document.querySelector('[data-todo-id="todo-root"] [data-todo-id="todo-child"]'),'child remains nested in the main task')
  assert.match(document.querySelector('[data-todo-id="todo-child"]').textContent,/Repair/)
