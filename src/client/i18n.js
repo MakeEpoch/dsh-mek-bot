@@ -118,7 +118,7 @@ const ZH = {
 
   // Sidebar and account menu
   'Bot list': 'Bot 列表',
-  'Task board': '任务看板',
+  'Project board': '项目看板',
   'Favorite {name}': '收藏 {name}',
   'Unfavorite {name}': '取消收藏 {name}',
   'Add favorite': '收藏',

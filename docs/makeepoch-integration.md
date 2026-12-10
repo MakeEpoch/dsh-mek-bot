@@ -54,11 +54,11 @@ Uninstalling leaves team state and DSH history in place. Native visual scoping i
 
 ## Task coordination
 
-### Conversation board and official Timeline
+### Project board and official Timeline
 
-The board uses the existing MEK to-do, dispatch and acceptance records. The native Bot state read and shared `bot.team` feed deliver the same card and settings projections. The Host applies ordering, prerequisite checks and capacity before dispatching through the existing coordinator. A user-reviewed card requires acceptance through the same stored result and evidence path.
+The separate `dsh-mek-board` plugin owns the project drawer and board records. Bot supplies the optional `mekBoardBot` host service. It projects existing records into the workspace that contains their original Session and delegates managed card operations to the existing to-do coordinator. A linked dispatch keeps one operation identity and checks the current target and worker before starting. Conversation auto-dispatch settings remain available in the compact Tasks panel.
 
-Official DSH Timeline owns the `timeline` Session projection and the native editor. Bot retains the private or group conversation parts through the Session controller while the board is open. A historical tree card reads its tree from that projection. The official editor can open the owning Session. Persisted MEK group mirror links identify existing duplicate displays by Session and tree IDs. See [configuration](configuration.md#启用官方时间线).
+Official DSH Timeline owns the `timeline` projection and the native editor. In the Bot task panel, opening saved trees retains the conversation parts through the Session controller for the lifetime of the disclosure. Exact old tree references use the original Session and tree IDs. See [configuration](configuration.md#启用官方时间线).
 
 ### 群内首次派工与逐层回传
 

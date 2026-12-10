@@ -385,6 +385,7 @@ export function install(rt) {
         seen = stamp()
         rt.capabilitiesStateSaved?.()
         rt.stateSaved?.()
+        rt.projectBoardStateSaved?.()
       } catch (error) {
         await unlink(temp).catch(() => {})
         throw error

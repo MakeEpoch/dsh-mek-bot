@@ -10,6 +10,7 @@ import { install as installTodos } from './src/host/mek-todos.js'
 import { install as installTodoSchedules } from './src/host/mek-todo-schedules.js'
 import { install as installWechatBridge } from './src/host/mek-wechat-bridge.js'
 import { install as installCodexBridge } from './src/host/mek-codex-bridge.js'
+import { install as installProjectBoard } from './src/host/mek-project-board.js'
 import { dshHomeOf } from './src/host/folders.js'
 
 export { inject }
@@ -32,5 +33,6 @@ export function apply(ctx, config = {}) {
     installTodoSchedules(rt)
     installWechatBridge(rt)
     installCodexBridge(rt)
+    installProjectBoard(rt)
   })
 }

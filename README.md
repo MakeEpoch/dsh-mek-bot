@@ -20,7 +20,7 @@ dsh plugin --profile web add -w './dsh-mek-bot-<版本>.tgz'
 
 同一 profile 只启用一个 Bot 插件，并将 `autoInstallPeers` 保持为 `false`，由 DSH 提供宿主依赖。
 
-在私聊或群聊右上角打开「任务」可进入会话看板。读取存量任务树和报告需要在同一 profile [启用官方 DSH Timeline](docs/configuration.md#启用官方时间线)。
+安装独立的 MEK 项目看板后，从私聊或群聊右上角的「更多 → 项目看板」可打开当前 DSH 工作区的看板。原会话的派工和定时任务仍可从「任务」进入。读取存量任务树和报告需要在同一 profile [启用官方 DSH Timeline](docs/configuration.md#启用官方时间线)。
 
 <details>
 <summary>从本地源码构建和安装</summary>

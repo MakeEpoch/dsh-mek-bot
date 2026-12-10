@@ -41,7 +41,7 @@ function CardQuestion({ task, operation, busy }) {
   </form>
 }
 
-export function TodoCard({ task, tasks, roster, busy, operation, child = false, initiallyOpen, ctx, onBoard = false }) {
+export function TodoCard({ task, tasks, roster, busy, operation, child = false, initiallyOpen, ctx, onBoard = false, focusTaskId }) {
   const [review, setReview] = React.useState(null)
   const children = tasks.filter(item => item.parentId === task.id).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
   const attention = !ended(task) && children.find(item => ['blocked', 'failed', 'unknown', 'needs_report', 'review'].includes(item.status))
@@ -80,7 +80,8 @@ export function TodoCard({ task, tasks, roster, busy, operation, child = false, 
         </li>)}</ol>
       </details>}
       {task.acceptance && <p><strong>{text('Accepted with evidence', '已检查并验收')}</strong><br />{task.acceptance.summary}<br />{task.acceptance.evidence}</p>}
-      {children.map(item => <TodoCard key={item.id} task={item} tasks={tasks} roster={roster} busy={busy} operation={operation} ctx={ctx} onBoard={onBoard} child />)}
+      {children.map(item => <TodoCard key={item.id} task={item} tasks={tasks} roster={roster} busy={busy}
+        operation={operation} ctx={ctx} onBoard={onBoard} initiallyOpen={focusTaskId === item.id} child />)}
       {review && !ended(task) && <TaskReviewForm action={review.action} initialSummary={review.action === 'report' ? review.task.assignment.result : ''} criteria={review.action === 'accept' ? review.task.criteria : undefined} submit={values => operation(review.task, review.action, values, true)} close={() => setReview(null)} />}
       {!ended(task) && !roster.readOnly && <div className="mek-todo-actions">
         {onBoard && task.status === 'review' && !review && <button type="button" disabled={busy} onClick={() => setReview({ action: 'revise', task })}>{reviewLabel('revise')}</button>}

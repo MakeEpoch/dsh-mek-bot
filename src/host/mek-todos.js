@@ -7,7 +7,7 @@ import { clone, own, refuse, safeText, teamTool, writable } from './mek-safe.js'
 const ended = task => ['completed', 'cancelled'].includes(task.status)
 const returned = work => ['review', 'failed', 'blocked'].includes(work?.status)
 const inactiveWork = work => returned(work) || ['completed', 'cancelled', 'abandoned', 'superseded'].includes(work?.status)
-const boardOrder = (left, right) => (left.boardOrder ?? Infinity) - (right.boardOrder ?? Infinity) || left.createdAt - right.createdAt || left.id.localeCompare(right.id)
+const boardOrder = (left, right) => (left.boardOrder ?? Infinity) - (right.boardOrder ?? Infinity) || left.createdAt - right.createdAt
 const userReview = task => task?.boardCard === true && task.reviewer === 'user'
 const OPEN_WORK = new Set(['queued', 'running', 'waiting_decision', 'waiting_secret', 'waiting_approval', 'waiting_browser', 'unknown'])
 const rules = `## Conversation to-dos
@@ -166,6 +166,10 @@ export function install(rt) {
       const automatic = pending(task) && !task.autoHold && parallel > 0
       if (stopped || ended(root) || ended(task) || paused(task) || (!task.startRequested && !automatic)
         || task.workId || children(task).length || !ready(task)) continue
+      if (rt.mekProjectBoardCanRun?.(task) === false) {
+        dispatchError(task, 'The assigned conversation has left this project.')
+        continue
+      }
       if (task.boardCard && parallel && (activePerBoard.get(target) ?? 0) >= parallel) continue
       const coordinator = owner(task), worker = task.worker ?? coordinator
       if (!coordinator || !rt.botOf(worker) || (task.roomId && !rt.roomOf(task.roomId)?.members.includes(worker))) {
@@ -174,6 +178,7 @@ export function install(rt) {
       }
       const validate = () => {
         if (data().tasks[task.id] !== task || data().tasks[root.id] !== root || rt.readOnly() !== undefined || ended(root) || paused(task) || !ready(task) || owner(task) !== coordinator) refuse('The plan changed before dispatch.')
+        if (rt.mekProjectBoardCanRun?.(task) === false) refuse('The assigned conversation has left this project.')
       }
       if (!task.parentId && !task.worker && !task.boardCard) {
         if (!task.planningNoticeId) {
@@ -220,7 +225,7 @@ export function install(rt) {
     try { await pumping } finally { pumping = null; if (again) { again = false; void pump().catch(error => rt.warn('mek-bot: to-do dispatch: %s', error)) } }
   }
   const kick = () => { void pump().catch(error => rt.warn('mek-bot: to-do dispatch: %s', error)) }
-  async function action(endpoint, body, actor, sessionId, scheduled = false) {
+  async function action(endpoint, body, actor, sessionId, scheduled = false, boardLink, boardReview) {
     await rt.load()
     if (endpoint === 'mek-todo-list') return { tasks: view(body.target, actor) }
     return serialized(async () => {
@@ -233,6 +238,8 @@ export function install(rt) {
         const target = existing?.roomId ?? existing?.botId ?? parent?.roomId ?? parent?.botId ?? body.target ?? activeRoom ?? actor
         const room = rt.roomOf(target), bot = rt.botOf(target)
         if (!room && !bot) refuse('Choose a Bot or group conversation.')
+        const originSessionId = room ? rt.sessionOfRoom(room) : rt.chatOf(bot.id)
+        if (boardLink && boardLink.sessionId !== originSessionId) refuse('The selected conversation changed parts.')
         if (activeRoom && activeRoom !== room?.id) refuse('A group turn can only plan work in this group.')
         const coordinator = room ? room.admin : bot.id
         if (actor && coordinator !== actor) refuse('Only the conversation’s administrator can plan this work.')
@@ -243,6 +250,8 @@ export function install(rt) {
         if (!room && !existing && !parent && !scheduled && !isBoardCard && hasNativeTimeline()) refuse('Create new private board cards with board_card=true, or use DSH Timeline for a checklist.')
         if (parent) assertManage(parent, actor)
         task = existing ?? { id: randomUUID(), rootId: parent?.rootId, ...(parent ? { parentId: parent.id } : {}), ...(room ? { roomId: room.id } : { botId: bot.id }),
+          originSessionId: parent?.originSessionId ?? originSessionId,
+          ...(boardLink ? { boardLink } : {}),
           status: 'pending', dependencies: [], criteria: [], attempts: [], revision: 0, resultVersion: 0, createdAt: Date.now() }
         task.rootId ??= task.id
         if (existing) {
@@ -281,7 +290,12 @@ export function install(rt) {
         bump(task); data().tasks[task.id] = task
         if (key) data().requests[`${target}:${key}`] = task.id
       } else {
-        task = get(body.id); assertManage(task, actor)
+        task = get(body.id)
+        if (boardReview) {
+          if (task.boardLink?.projectId !== boardReview.projectId || task.boardLink.cardId !== boardReview.cardId) refuse('That work belongs to another card.')
+          if (task.boardReviews?.includes(boardReview.operationId)) return projection(task)
+        }
+        assertManage(task, actor)
         const activeRoom = rt.groupOwners.get(sessionId)?.roomId
         if (activeRoom && task.roomId !== activeRoom) refuse('A group turn can only control work in this group.')
         if (task.roomId && executionRoot(task)?.owner !== owner(task) && rootOf(task).executionId) {
@@ -291,8 +305,16 @@ export function install(rt) {
         assertManage(task, actor)
         if (body.revision !== task.revision) refuse('The to-do changed. Read it again before acting.')
         const root = rootOf(task), family = all().filter(item => item.rootId === task.id || item.id === task.id)
+        const review = async run => {
+          if (!boardReview) return run()
+          const previous = task.boardReviews
+          task.boardReviews = [...(previous ?? []).slice(-31), boardReview.operationId]
+          try { return await run() }
+          catch (error) { task.boardReviews = previous; throw error }
+        }
         if (endpoint === 'mek-todo-start' || endpoint === 'mek-todo-resume') {
           if (ended(task)) refuse('This task has ended.')
+          if (rt.mekProjectBoardCanRun?.(task) === false) refuse('The assigned conversation has left this project.')
           for (const item of family) { item.startRequested = true; item.paused = false; delete item.autoHold; bump(item) }
         } else if (endpoint === 'mek-todo-unqueue') {
           if (!task.boardCard || ended(task) || task.workId || task.planningNoticeId || children(task).length) refuse('Only a board card that has not started can move back to to-do.')
@@ -304,7 +326,7 @@ export function install(rt) {
           if (actor || !userReview(task) || !work || decision?.workId !== work.id || decision.status !== 'open') refuse('This card has no current question for the user.')
           if (paused(task) || !validInputs(task)) refuse('Resume the card and check its prerequisites before answering.')
           const answer = safeText(rt, body.answer, 'Answer')
-          await rt.mekTaskCommand('answer_bot_question', { question_id: decision.id, answer }, owner(task), { todoReview: true })
+          await review(() => rt.mekTaskCommand('answer_bot_question', { question_id: decision.id, answer }, owner(task), { todoReview: true }))
           bump(task)
         } else if (endpoint === 'mek-todo-pause') {
           task.paused = true; bump(task)
@@ -322,18 +344,21 @@ export function install(rt) {
           const work = workOf(task)
           if (work && (work.status !== 'review' || work.report?.status !== 'completed' || !work.report.evidence || !work.resultAt)) refuse('Read a completed worker report and evidence before accepting.')
           if (!work && !children(task).length) refuse('Execute the task and check its result before accepting.')
-          if (executionRoot(task) && !task.parentId) await rt.mekTaskCommand('finish_bot_task', { task_id: root.executionId, summary, checks: root.criteria.map(criterion => ({ criterion, evidence, passed: true })) }, owner(task), { todoAcceptance: { id: task.id, by: actor ?? 'user', evidence } })
+          await review(async () => {
+            if (executionRoot(task) && !task.parentId) await rt.mekTaskCommand('finish_bot_task', { task_id: root.executionId, summary, checks: root.criteria.map(criterion => ({ criterion, evidence, passed: true })) }, owner(task), { todoAcceptance: { id: task.id, by: actor ?? 'user', evidence } })
+          })
           if (work) work.status = 'completed'
           if (task.status !== 'completed') accept(task, { summary, evidence, by: actor ?? 'user' })
         } else if (endpoint === 'mek-todo-revise') {
           if (actor && userReview(task)) refuse('The user is the reviewer for this card.')
+          if (rt.mekProjectBoardCanRun?.(task) === false) refuse('The assigned conversation has left this project.')
           const feedback = safeText(rt, body.feedback, 'Revision instructions')
           const work = workOf(task)
           const accepted = task.status === 'completed' && work?.status === 'completed'
           if (accepted) work.status = 'review'
           if (!returned(work)) refuse('Only returned work can be revised. Unknown work must be reconciled first.')
           const before = new Set(Object.keys(state.mekTasks.works))
-          try { await rt.mekTaskCommand('revise_bot_task', { task_id: work.id, feedback }, owner(task), { todoReview: !actor }) }
+          try { await review(() => rt.mekTaskCommand('revise_bot_task', { task_id: work.id, feedback }, owner(task), { todoReview: !actor })) }
           catch (error) { if (accepted && work.status === 'review') work.status = 'completed'; throw error }
           const next = Object.values(state.mekTasks.works).find(item => !before.has(item.id) && item.previous === work.id)
           if (!next) refuse('Revision outcome needs reconciliation.')
@@ -378,6 +403,7 @@ export function install(rt) {
   rt.mekBoardsView = () => clone(boards())
   rt.mekTodoUserReview = work => Boolean(work && userReview(all().find(item => item.workId === work.id)))
   rt.mekTodoAction = action
+  rt.mekTodoView = id => projection(get(id))
   rt.mekTodosView = () => view()
   rt.mekTodoPump = pump
   rt.mekTodoReturnOwner = rootId => {

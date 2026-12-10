@@ -29,11 +29,12 @@ try {
     assert.ok(result.ok, result.error?.message)
     return result.value
   }
-  const openBoard = async () => {
-    const tab = scene.getByRole('tab', { name: /^(Task board|任务看板)$/ })
+  const openTasks = async () => {
+    const tab = scene.getByRole('tab', { name: /^(Tasks|任务)$/ })
     if (!await tab.isVisible()) await scene.locator('.mek-team-tools').getByRole('button', { name: /^(Tasks|任务)$/ }).click()
     if (await tab.getAttribute('aria-selected') !== 'true') await tab.click()
-    await scene.locator('[data-board-column="todo"]').waitFor()
+    await scene.getByRole('region', { name: 'Conversation tasks' }).waitFor()
+    await scene.getByText('Saved task trees', { exact: true }).click()
   }
 
   const state = await api('state')
@@ -57,8 +58,8 @@ try {
     await delay(200)
   }
   assert.ok(current.parts.includes(original) && current.sessionId !== original, 'Bot created a new part')
-  await openBoard()
-  const card = scene.locator('[data-board-card][data-board-kind="timeline"]').getByRole('button', { name: 'PRIVATE Timeline fixture', exact: true })
+  await openTasks()
+  const card = scene.getByText('PRIVATE Timeline fixture', { exact: true })
   await card.click()
   const tree = scene.locator('.mek-board-timeline-history')
   await tree.getByText('PRIVATE Timeline item', { exact: true }).waitFor()
@@ -73,10 +74,10 @@ try {
   if (!await scene.isVisible()) await launcher.click()
   await scene.locator('.mek-team-tools').getByRole('button', { name: 'Bot list', exact: true }).click()
   await scene.getByRole('dialog', { name: 'Bot list' }).getByText(room.name, { exact: true }).click()
-  await openBoard()
+  await openTasks()
   assert.equal(await card.count(), 0)
   assert.deepEqual(errors, [])
-  console.log('Board opened the original part’s exact tree, linked to official Timeline, and kept it private to that conversation.')
+  console.log('Bot task history opened the original part’s exact tree, linked to official Timeline, and kept it private to that conversation.')
 } catch (error) {
   console.error(String(error.stack ?? error).replace(/token=[^\s"']+/g, 'token=[redacted]'))
   process.exitCode = 1

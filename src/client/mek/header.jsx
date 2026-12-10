@@ -13,7 +13,7 @@ export function selectConversation(team, id) {
   else team.actions.openSession(id)
 }
 
-export function TeamHeader({ team, views }) {
+export function TeamHeader({ team, views, openProjectBoard }) {
   const compact = views.useFrame?.(frame => frame.viewport > 0 && frame.viewport <= 640) ?? false
   const [open, setOpen] = useState(null)
   const [menu, leaving] = useLinger(open === 'more', 120)
@@ -88,6 +88,7 @@ export function TeamHeader({ team, views }) {
           <button type="button" role="menuitem" onClick={() => run(() => team.actions.openPalette())}><SearchIcon />{t('Search Bots')}</button>
           <div className="bt-menu-sep" role="separator" />
         </>}
+        {openProjectBoard && <button type="button" role="menuitem" onClick={() => run(openProjectBoard)}><TasksIcon />{t('Project board')}</button>}
         <button type="button" role="menuitem" onClick={() => run(() => team.actions.openNewChat('new'))}><PlusIcon />{t('New…')}</button>
         <div className="bt-menu-sep" role="separator" />
         {[[t('Usage'), 'usage'], [t('Connectors'), 'connectors'], [t('Bot settings'), 'general']].map(([label, page]) => <button type="button" role="menuitem" key={page} onClick={() => run(() => team.actions.openSettings(page))}>{label}</button>)}
