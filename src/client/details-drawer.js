@@ -30,7 +30,7 @@ function transcriptOf(list, id, name, hiddenTurns = []) {
   return lines.join('\n\n')
 }
 
-const TAB_LABELS = { details: 'Details', todos: 'To-dos', tasks: 'Tasks', browser: 'Browser' }
+const TAB_LABELS = { details: 'Details', browser: 'Browser' }
 
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 const shortUrl = url => String(url ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '')
@@ -206,16 +206,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const TaskPanel = actions.TaskPanel
   const tabOf = value => {
     if (value === 'sourceTask' && TaskPanel) return value
-    if (actions.projectBoardAvailable && ['tasks', 'todos'].includes(value)) return 'details'
-    if (value === 'todos' && TaskPanel && actions.showTodoTab !== false) return 'todos'
-    if (['todos', 'tasks'].includes(value) && TaskPanel) return 'tasks'
     return value === 'browser' && owner ? 'browser' : 'details'
   }
   const [tab, setTab] = useState(tabOf(startTab))
   const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
-  useEffect(() => { setTab(tabOf(startTab)); setView(startTab === 'settings' && (owner || room) ? 'settings' : 'overview') }, [startTab, actions.projectBoardAvailable])
+  useEffect(() => { setTab(tabOf(startTab)); setView(startTab === 'settings' && (owner || room) ? 'settings' : 'overview') }, [startTab])
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const [executionSettingsOpen, setExecutionSettingsOpen] = useState(false)
@@ -254,7 +251,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
         hasStrip ? null : h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Close details'), onClick: close }, h(CloseIcon))),
       h('div', { key: 'set-body', className: 'bt-drawer-body bt-set-body', 'data-move': move }, errorLine,
         actions.WechatLinks ? h(actions.WechatLinks, { key: sessionId, target: { kind: room ? 'room' : 'bot', id: room?.id ?? bot.id }, eligible: !!room || isMainBot }) : null,
-        actions.projectBoardAvailable && TaskPanel ? h('details', { key: 'execution-settings', open: executionSettingsOpen, onToggle: event => setExecutionSettingsOpen(event.currentTarget.open) },
+        TaskPanel ? h('details', { key: 'execution-settings', open: executionSettingsOpen, onToggle: event => setExecutionSettingsOpen(event.currentTarget.open) },
           h('summary', null, t('Conversation execution settings')), executionSettingsOpen ? h(TaskPanel, { sessionId, mode: 'settings' }) : null) : null,
         bot ? h(BotSettingsForm, { bot, roster, actions, run }) : h(GroupSettingsForm, { room, roster, actions, run, onDeleted: close })),
     ]
@@ -287,7 +284,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     if (room) await run(actions.updateRoom(room.id, { name: next }))
   }
   const subtitle = bot ? bot.role : roomSubtitle(room, roster)
-  const tabs = ['details', ...(TaskPanel && !actions.projectBoardAvailable && (bot || room) ? (actions.boardTabLabel ? ['tasks', ...(actions.showTodoTab ? ['todos'] : [])] : ['todos', 'tasks']) : []), ...(bot ? ['browser'] : [])]
+  const tabs = bot ? ['details', 'browser'] : ['details']
   const identity = h('div', { key: 'id', className: 'bt-drawer-id' },
       bot ? h(BotAvatar, { bot, size: 64, state: botState(running, doing, roster.questions?.[part] !== undefined), main: isMainBot, badge: false, gaze: true, pokeable: true })
         : h(MemberPile, { room, roster }),
@@ -303,13 +300,12 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   return [h(Fragment, { key: 'top' }, top),
     tabs.length > 1 ? h('div', { key: 'tabs', ref: glide.box, className: 'bt-tabs', role: 'tablist', 'data-move': side },
       h('span', { ref: glide.thumb, className: 'bt-thumb', 'aria-hidden': true }),
-      tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': tab === key, 'data-unread': actions.taskUnread?.(sessionId, key) || undefined,
-        onClick: () => { setTab(key); if (TaskPanel) actions.showDetails(sessionId, key) } }, t((key === 'todos' && actions.taskTabLabel) || (key === 'tasks' && actions.boardTabLabel) || TAB_LABELS[key]), actions.taskUnread?.(sessionId, key) ? h('span', { className: 'mek-tab-dot', 'aria-hidden': true, title: t('New activity') }) : null))) : null,
-    h('div', { key: `body:${tab}`, className: `bt-drawer-body${['todos', 'tasks'].includes(tab) ? ' mek-task-drawer' : ''}`, 'data-move': move },
+      tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': tab === key,
+        onClick: () => { setTab(key); if (TaskPanel) actions.showDetails(sessionId, key) } }, t(TAB_LABELS[key])))) : null,
+    h('div', { key: `body:${tab}`, className: `bt-drawer-body${tab === 'sourceTask' ? ' mek-task-drawer' : ''}`, 'data-move': move },
       errorLine,
       tab === 'details' ? identity : null,
       tab === 'sourceTask' && TaskPanel ? h(TaskPanel, { key: sessionId, sessionId, mode: 'source' }) : null,
-      TaskPanel && ['todos', 'tasks'].includes(tab) ? h(TaskPanel, { key: `${sessionId}:${tab}`, sessionId, bucket: tab }) : null,
       room && tab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, openSettings: () => setView('settings') }) : null,
       bot && tab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),

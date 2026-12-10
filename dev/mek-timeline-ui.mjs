@@ -12,7 +12,7 @@ const launch = readFileSync(join(home, 'web.log'), 'utf8').split(/\s+/).find(val
 assert.ok(launch, 'Isolated DSH startup URL is available')
 const browser = await chromium.launch({ executablePath: process.env.DSH_TEST_CHROME || '/opt/google/chrome/chrome', headless: true, args: ['--no-sandbox'] })
 try {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: 'en-US' })
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(launch, { waitUntil: 'domcontentloaded' })
@@ -29,14 +29,13 @@ try {
     assert.ok(result.ok, result.error?.message)
     return result.value
   }
-  const openTasks = async () => {
-    const tab = scene.getByRole('tab', { name: /^(Tasks|任务)$/ })
-    if (!await tab.isVisible()) await scene.locator('.mek-team-tools').getByRole('button', { name: /^(Tasks|任务)$/ }).click()
-    if (await tab.getAttribute('aria-selected') !== 'true') await tab.click()
-    await scene.getByRole('region', { name: 'Conversation tasks' }).waitFor()
-    await scene.getByText('Saved task trees', { exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: 'Project board drawer' })
+  async function openHistory(project, session) {
+    await scene.getByRole('button', { name: 'Project board', exact: true }).click()
+    await drawer.getByRole('combobox', { name: 'Project', exact: true }).selectOption(project)
+    await drawer.getByText('Session task trees and reports', { exact: true }).click()
+    await drawer.getByRole('combobox', { name: 'Source session', exact: true }).selectOption(session)
   }
-
   const state = await api('state')
   const chief = state.bots.find(bot => bot.id === state.mainBotId)
   if (!chief.model) await api('update-bot', { id: chief.id, model: state.defaultModel })
@@ -46,6 +45,9 @@ try {
   await input.press('Enter')
   await chat.getByText('Timeline fixture saved', { exact: true }).waitFor({ timeout: 20000 })
   const original = chief.sessionId ?? chief.id
+  const projects = await (await page.request.post(base + '/api/mek/board', { data: { endpoint: 'projects', payload: { sessionId: original } } })).json()
+  const project = projects.value?.projectId
+  assert.ok(project, 'The original Bot part belongs to a registered project')
   const folder = mkdtempSync(join(tmpdir(), 'mek-board-second-part-'))
   await api('update-bot', { id: chief.id, workDir: folder })
   // The visible reply can arrive before the agent is idle. A follow-up also
@@ -58,26 +60,22 @@ try {
     await delay(200)
   }
   assert.ok(current.parts.includes(original) && current.sessionId !== original, 'Bot created a new part')
-  await openTasks()
-  const card = scene.getByText('PRIVATE Timeline fixture', { exact: true })
+  // Reopen the Bot scene after rotation, as a user returning to the older project would.
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await launcher.waitFor()
+  if (!await scene.isVisible()) await launcher.click()
+  await openHistory(project, original)
+  const card = drawer.getByText('PRIVATE Timeline fixture', { exact: true })
   await card.click()
-  const tree = scene.locator('.mek-board-timeline-history')
+  const tree = drawer.locator('details[data-tree-id][open]')
   await tree.getByText('PRIVATE Timeline item', { exact: true }).waitFor()
   const treeId = await tree.getAttribute('data-tree-id')
   assert.ok(treeId, 'The detail has the saved tree ID')
   if (output) await tree.screenshot({ path: join(output, 'board-original-part.png') })
-  await scene.getByRole('button', { name: /^(Restore part and open Timeline in DSH|Open Timeline in DSH)/ }).click()
+  await drawer.getByRole('button', { name: /^(Restore and open in Timeline|Open in Timeline)$/ }).click()
   await page.locator('.dsh-timeline').getByText('PRIVATE Timeline item', { exact: true }).waitFor()
-  const worker = await api('create-bot', { name: 'Timeline board member', role: 'Fixture', model: state.defaultModel })
-  const room = await api('create-room', { name: 'Timeline board group', admin: chief.id, members: [chief.id, worker.id], greet: false })
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  if (!await scene.isVisible()) await launcher.click()
-  await scene.locator('.mek-team-tools').getByRole('button', { name: 'Bot list', exact: true }).click()
-  await scene.getByRole('dialog', { name: 'Bot list' }).getByText(room.name, { exact: true }).click()
-  await openTasks()
-  assert.equal(await card.count(), 0)
   assert.deepEqual(errors, [])
-  console.log('Bot task history opened the original part’s exact tree, linked to official Timeline, and kept it private to that conversation.')
+  console.log('Project board opened the original Bot part’s exact tree in official Timeline after a folder change.')
 } catch (error) {
   console.error(String(error.stack ?? error).replace(/token=[^\s"']+/g, 'token=[redacted]'))
   process.exitCode = 1

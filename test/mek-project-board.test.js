@@ -61,6 +61,12 @@ test('a linked dispatch admits one existing Bot card and a different board canno
   assert.deepEqual(await board.dispatch(call), { id: 'link' })
   assert.deepEqual(operations, ['mek-todo-plan', 'mek-todo-start'])
   assert.equal((await board.read({ ...call, id: 'link' })).column, 'doing')
+  todos.link.status = 'completed'
+  todos.link.updatedAt = 200
+  todos.link.acceptance = { at: 100 }
+  assert.equal((await board.read({ ...call, id: 'link' })).acceptedAt, 100)
+  todos.link.status = 'cancelled'
+  assert.equal((await board.read({ ...call, id: 'link' })).acceptedAt, undefined)
   await assert.rejects(board.read({ ...source('alpha'), card, id: 'link' }), /unavailable/)
   await assert.rejects(board.review({ ...call, id: 'link', card: { ...card, id: 'forged' }, action: 'accept' }), /unavailable/)
   await assert.rejects(board.dispatch({ ...source('alpha'), card, operationId: 'forked' }), /no longer in this project/)

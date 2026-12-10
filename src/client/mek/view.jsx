@@ -40,7 +40,6 @@ import { SessionPermissions, PERMISSION_CSS } from './permissions.jsx'
 import { TODO_CSS, TASK_PROGRESS_CSS } from './todos.jsx'
 import { TODO_SCHEDULE_CSS } from './todo-schedules.jsx'
 import { ConversationTaskPanel, TASK_PANEL_CSS } from './task-panel.jsx'
-import { createTaskInbox } from './task-inbox.js'
 import { WechatLinks, WECHAT_LINKS_CSS } from './wechat-links.jsx'
 import { SessionQueue, SESSION_QUEUE_CSS } from './session-queue.jsx'
 import { currentPart } from '../text.js'
@@ -48,32 +47,26 @@ import { mountScene, sceneRoot, scopeCss } from './dom.js'
 
 const STYLES = TASK_PROGRESS_CSS + TURN_ERROR_CSS + SHELL_CSS + CONVERSATION_CSS + SIDEBAR_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS + MODEL_CSS + FOLDER_CSS + AVATAR_LIBRARY_CSS + PROVIDERS_CSS + SECRET_CSS + USAGE_CSS + FEEDBACK_CSS + ABOUT_CSS + MEMBER_CSS + USER_MESSAGE_CSS + BROWSER_CSS + WIDGET_CSS + HANDOFF_CSS + SIDE_CSS + appCss
 
-function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, projectBoard, viewport }) {
-  const team = useMemo(() => { const value = createTeam(teamState); value.taskInbox = createTaskInbox(); value.actions.schedules = undefined; value.actions.composeGoal = undefined; attachAgentActions(value, ctx); return value }, [ctx, teamState])
-  useSyncExternalStore(team.taskInbox.subscribe, team.taskInbox.getSnapshot)
+function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, viewport }) {
+  const team = useMemo(() => { const value = createTeam(teamState); value.actions.schedules = undefined; value.actions.composeGoal = undefined; attachAgentActions(value, ctx); return value }, [ctx, teamState])
   useEffect(() => {
     const stopWatching = watchDeletedSubjects(team)
     const stopRemembering = rememberConversation(team)
-    const stopInbox = team.taskInbox.start()
     const stop = team.start()
-    return () => { stopInbox(); stopWatching(); stopRemembering(); stop() }
+    return () => { stopWatching(); stopRemembering(); stop() }
   }, [team])
   const { hooks, actions } = team
   actions.sessionPermission = ctx.sessions.retain ? sessionId => <SessionPermissions key={sessionId} ctx={ctx} sessionId={sessionId} /> : undefined
-  const timeline = useSyncExternalStore(nativeTasks.subscribe, nativeTasks.getSnapshot)
   const board = useSyncExternalStore(projectBoard.subscribe, projectBoard.getSnapshot)
   const [boardOpen, setBoardOpen] = useState(false)
   const [taskId, setTaskId] = useState()
-  actions.projectBoardAvailable = Boolean(board?.Drawer)
-  actions.boardTabLabel = 'Tasks'
-  actions.showTodoTab = false
   actions.TaskPanel = useMemo(() => function TaskPanel({ sessionId, mode }) {
     const roster = hooks.useRoster(value => value)
     const bot = roster.byId[sessionId]
     const room = roster.roomsById[sessionId]
     const owner = room ?? bot
-    return <ConversationTaskPanel team={team} ctx={ctx} sessionId={sessionId} owner={owner} group={Boolean(room)} timeline={timeline} taskId={mode === 'source' ? taskId : undefined} mode={mode} />
-  }, [team, ctx, hooks, timeline, taskId])
+    return <ConversationTaskPanel team={team} ctx={ctx} sessionId={sessionId} owner={owner} group={Boolean(room)} taskId={mode === 'source' ? taskId : undefined} mode={mode} />
+  }, [team, ctx, hooks, taskId])
   actions.WechatLinks = useMemo(() => function Links(props) { return <WechatLinks {...props} editable={!team.roster.getSnapshot().readOnly} /> }, [team])
   actions.Queue = useMemo(() => function Queue({ sessionId }) {
     const roster = useSyncExternalStore(team.roster.subscribe, team.roster.getSnapshot)
@@ -81,15 +74,8 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, pro
     const part = owner ? currentPart(owner) : sessionId
     return ctx.sessions.retain ? <SessionQueue key={part} ctx={ctx} sessionId={part} editable={!roster.readOnly} /> : null
   }, [team, ctx])
-  actions.taskUnread = (id, bucket) => {
-    if (actions.projectBoardAvailable) return false
-    const snapshot = team.roster.getSnapshot()
-    const target = snapshot.byId[id]?.id ?? snapshot.roomsById[id]?.id ?? id
-    return (bucket === undefined || bucket === 'tasks') && team.taskInbox.has(target)
-  }
   const shown = hooks.useShown(value => value)
   const roster = hooks.useRoster(value => value)
-  useEffect(() => { team.taskInbox.update(roster) }, [team, roster])
   const prefs = roster.prefs
   useEffect(() => {
     const root = sceneRoot()
@@ -156,7 +142,7 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, pro
   </>
 }
 
-export function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, nativeTasks, projectBoard }) {
+export function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, projectBoard }) {
   const root = useRef(null)
   const [ready, setReady] = useState(false)
   const [viewport, setViewport] = useState(0)
@@ -176,6 +162,6 @@ export function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus,
   }, [])
   return <div ref={root} className="mek-bot-scene" style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, position: 'relative', contain: 'layout paint', isolation: 'isolate', overflow: 'hidden' }}>
     <style>{scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)}</style>
-    {ready && <TeamView ctx={ctx} requests={requests} teamState={teamState} useSessionStatus={useSessionStatus} nativeTasks={nativeTasks} projectBoard={projectBoard} viewport={viewport} />}
+    {ready && <TeamView ctx={ctx} requests={requests} teamState={teamState} useSessionStatus={useSessionStatus} projectBoard={projectBoard} viewport={viewport} />}
   </div>
 }

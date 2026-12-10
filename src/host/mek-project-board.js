@@ -112,7 +112,9 @@ export function install(rt) {
   }
 
   function todoStatus(task) {
+    const acceptedAt = task.acceptance?.at ?? task.completedAt ?? task.updatedAt
     return {
+      ...(task.status === 'completed' && Number.isFinite(acceptedAt) && acceptedAt > 0 ? { acceptedAt } : {}),
       column: taskColumn(task),
       report: reportOf(task),
       sessionId: task.assignment?.sessionId ?? originOf(task),

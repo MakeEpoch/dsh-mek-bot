@@ -32,7 +32,7 @@ export function TeamHeader({ team, views, openProjectBoard }) {
   const others = entry => !isMainOf(roster, entry.id)
   const hidden = [...roster.bots, ...roster.rooms].filter(entry => !keep(entry))
   const messageNews = views.useSessionStatus(map => hidden.some(entry => { const status = map.get(roster.byId[entry.id] ? currentPart(entry) : entry.id); return status?.completionUnread === true || status?.pendingInteraction !== undefined }))
-  const hiddenNews = messageNews || hidden.some(entry => ui.unread?.[entry.id] || team.actions.taskUnread?.(entry.id))
+  const hiddenNews = messageNews || hidden.some(entry => ui.unread?.[entry.id])
   useEffect(() => {
     list.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [shown])
@@ -71,12 +71,10 @@ export function TeamHeader({ team, views, openProjectBoard }) {
     <div ref={more} className="mek-team-tools">
       {!compact && <>
         <button ref={botsTrigger} type="button" className="bt-round" aria-label={t('Bot list')} title={t('Bot list')} aria-expanded={open === 'bots'} aria-haspopup="dialog" onClick={() => setOpen(value => value === 'bots' ? null : 'bots')}><PeopleIcon />{hiddenNews && <span className="mek-tab-dot" aria-hidden="true" />}</button>
-        {openProjectBoard
-          ? <button type="button" className="bt-round" aria-label={t('Project board')} title={t('Project board')} onClick={openProjectBoard}><TasksIcon /></button>
-          : !views.actions.projectBoardAvailable && <button type="button" className="bt-round" aria-label={t('Tasks')} title={t('Tasks')} disabled={!roster.byId[shown] && !roster.roomsById[shown]} aria-pressed={ui.details === shown && ui.view === 'details' && ['todos', 'tasks'].includes(ui.tab)} onClick={() => { setOpen(null); team.actions.showDetails(shown, 'tasks') }}><TasksIcon />{team.actions.taskUnread?.(shown) && <span className="mek-tab-dot" aria-hidden="true" />}</button>}
+        {openProjectBoard && <button type="button" className="bt-round" aria-label={t('Project board')} title={t('Project board')} onClick={openProjectBoard}><TasksIcon /></button>}
         <button type="button" className="bt-round" aria-label={t('Search')} title={t('Search')} onClick={() => { setOpen(null); team.actions.openPalette() }}><SearchIcon /></button>
       </>}
-      <button ref={trigger} type="button" className="bt-round" aria-label={t('More')} title={t('More')} aria-expanded={open === 'more'} aria-haspopup="menu" onClick={() => setOpen(value => value === 'more' ? null : 'more')}><DotsIcon />{compact && (hiddenNews || team.actions.taskUnread?.(shown)) && <span className="mek-tab-dot" aria-hidden="true" />}</button>
+      <button ref={trigger} type="button" className="bt-round" aria-label={t('More')} title={t('More')} aria-expanded={open === 'more'} aria-haspopup="menu" onClick={() => setOpen(value => value === 'more' ? null : 'more')}><DotsIcon />{compact && hiddenNews && <span className="mek-tab-dot" aria-hidden="true" />}</button>
       {directory && <div className="bt-menu mek-bot-directory" role="dialog" aria-label={t('Bot list')} data-leaving={directoryLeaving ? '' : undefined} inert={directoryLeaving ? '' : undefined} onBlur={event => { if (event.relatedTarget && !more.current?.contains(event.relatedTarget)) setOpen(null) }}>
         <div className="mek-directory-heading">{t('Bot list')}</div>
         <TeamSidebar {...views} actions={choose} includeEntry={others} wrapEntry={directoryRow} selectedId={selected} showHidden wide navigation />
@@ -86,7 +84,6 @@ export function TeamHeader({ team, views, openProjectBoard }) {
       {menu && <div className="bt-menu mek-team-menu" role="menu" data-leaving={leaving ? '' : undefined} inert={leaving ? '' : undefined} onKeyDown={menuKeys}>
         {compact && <>
           <button type="button" role="menuitem" onClick={() => setOpen('bots')}><PeopleIcon />{t('Bot list')}{hiddenNews && <span className="mek-tab-dot" aria-hidden="true" />}</button>
-          {!views.actions.projectBoardAvailable && <button type="button" role="menuitem" disabled={!roster.byId[shown] && !roster.roomsById[shown]} onClick={() => run(() => team.actions.showDetails(shown, 'tasks'))}><TasksIcon />{t('Tasks')}{team.actions.taskUnread?.(shown) && <span className="mek-tab-dot" aria-hidden="true" />}</button>}
           <button type="button" role="menuitem" onClick={() => run(() => team.actions.openPalette())}><SearchIcon />{t('Search Bots')}</button>
           <div className="bt-menu-sep" role="separator" />
         </>}

@@ -33,12 +33,18 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm install --global --no-fund --no-audit pnpm@11 @deepseek-ai/dsh@${{ matrix.dsh }}
       - run: npx playwright install --with-deps chromium
+      - uses: actions/checkout@v4
+        with:
+          repository: MakeEpoch/dsh-plugins
+          ref: 0998aa3baddab968d4c2bcc0f1170c86d99839a7
+          path: project-board-fixture
       - name: Open the original task tree with official Timeline
         env:
           MEK_MOCK_TIMELINE: '1'
         run: |
           trap 'dev/bench.sh timeline-ci 3187 8787 stop' EXIT
-          DSH_HOME="$PWD/.dsh-test-timeline-ci" dsh plugin --profile web add -w @deepseek-ai/dsh-timeline@${{ matrix.dsh }}
+          board=$(npm pack ./project-board-fixture/packages/dsh-mek-board --pack-destination "$RUNNER_TEMP" --ignore-scripts --silent)
+          DSH_HOME="$PWD/.dsh-test-timeline-ci" dsh plugin --profile web add -w @deepseek-ai/dsh-timeline@${{ matrix.dsh }} "$RUNNER_TEMP/$board"
           dev/bench.sh timeline-ci 3187 8787 start
           DSH_TEST_CHROME=$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')
           export DSH_TEST_CHROME
