@@ -45,4 +45,4 @@ dsh plugin --profile web add -w @deepseek-ai/dsh-timeline@0.2.3-alpha.4
 
 升级旧版本时，从该 profile 的 `cordis.patch.yml` 删除旧的 `mek-timeline` 条目。若存在 `timeline-experimental` 的停用设置，将其开启。使用了旧组件自定义配置时，把相应设置移到官方组件的 `config`。Web profile 默认位于 `<DSH_HOME>/profiles/web`。可用 `dsh --profile web --dump-config` 检查合成后的配置。
 
-重启后，在 Bot 的「任务 → 历史任务树」点开旧树，查看原步骤和报告，也可点「在 DSH 中打开时间线」进入该树所属会话段的官方面板。原 DSH Session 提供任务记录，无需导入。
+重启后，在项目看板的「会话任务树与报告」点开旧树（单独安装 Bot 时从「任务 → 历史任务树」进入），查看原步骤和报告，也可点「在 DSH 中打开时间线」进入该树所属会话段的官方面板。原 DSH Session 提供任务记录，无需导入。

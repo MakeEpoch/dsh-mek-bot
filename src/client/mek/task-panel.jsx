@@ -96,7 +96,7 @@ function SavedTrees({ timeline, owner, group, ctx }) {
   </>
 }
 
-export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, timeline, taskId }) {
+export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, timeline, taskId, mode }) {
   const { roster, view, inbox, busy, error, acknowledge, mutate, operation } = useConversationTasks(team, sessionId)
   const [limit, setLimit] = useState(12)
   const [endedOpen, setEndedOpen] = useState(false)
@@ -116,7 +116,7 @@ export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, time
   }, [taskId])
   const parallel = roster.boards?.[view.target]?.parallel ?? 0
   const workers = group ? (owner?.members ?? []).map(id => roster.byId[id]).filter(Boolean) : []
-  const plan = existing => <PlanForm board existing={existing} target={view.target} workers={workers}
+  const plan = existing => <PlanForm board scheduleOnly={mode === 'settings'} existing={existing} target={view.target} workers={workers}
     defaultWorker={group ? owner?.admin : owner?.id} available={roster.todoSchedules?.available} busy={busy}
     predecessors={view.todos.filter(task => !task.parentId && task.id !== existing?.id && (group ? task.roomId === view.target : task.botId === view.target))}
     save={mutate} close={() => setEditing(null)} />
@@ -140,13 +140,20 @@ export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, time
     </div>
   </SeenEntry>
   const selected = entry => entry.record.id === taskId || entry.related.some(task => task.id === taskId)
+  if (mode === 'source') {
+    const entry = entries.find(selected)
+    return <section ref={panel} className="mek-task-panel" aria-label={text('Task details', '任务详情')}>
+      {error && <p role="alert">{error}</p>}
+      {entry ? render(entry) : <p role="status">{text('This task is unavailable in this conversation.', '此任务在当前会话中不可用。')}</p>}
+    </section>
+  }
   const visible = active.filter((entry, index) => index < limit || selected(entry))
   return <section ref={panel} className="mek-task-panel" aria-label={text('Conversation tasks', '会话任务')}>
     {error && <p role="alert">{error}</p>}
     {!roster.readOnly && <>
-      <button type="button" className="bt-soft" aria-expanded={editing === 'new'} onClick={() => setEditing(editing === 'new' ? null : 'new')}>
-        {text('Add task or schedule', '新增任务或定时')}
-      </button>
+      {(mode !== 'settings' || roster.todoSchedules?.available) && <button type="button" className="bt-soft" aria-expanded={editing === 'new'} onClick={() => setEditing(editing === 'new' ? null : 'new')}>
+        {mode === 'settings' ? text('Add schedule', '新增定时') : text('Add task or schedule', '新增任务或定时')}
+      </button>}
       <details className="mek-task-auto" onToggle={event => setSettingsOpen(event.currentTarget.open)}>
         <summary>{parallel > 0 ? text('Automatic dispatch is on', '自动派工已开启') : text('Automatic dispatch', '自动派工')}</summary>
         {settingsOpen && <form key={parallel} className="mek-plan-form" onSubmit={event => {
@@ -163,6 +170,7 @@ export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, time
       {editing === 'new' && plan()}
     </>}
     {roster.readOnly && parallel > 0 && <p>{text('Automatic dispatch is on', '自动派工已开启')} · {parallel}</p>}
+    {mode === 'settings' ? entries.filter(entry => entry.kind === 'schedule').map(render) : <>
     {!entries.length && <p className="mek-task-empty">{text('No tasks in this conversation.', '本会话暂无任务。')}</p>}
     <div className="mek-plan-list">{visible.map(render)}</div>
     {active.length > visible.length && <button type="button" data-more-tasks="" className="bt-soft" onClick={() => setLimit(limit + 12)}>{text('Show more', '显示更多')}</button>}
@@ -172,6 +180,7 @@ export function ConversationTaskPanel({ team, ctx, sessionId, owner, group, time
       <summary>{text('Saved task trees', '历史任务树')}</summary>
       {treesOpen && <SavedTrees timeline={timeline} owner={owner} group={group} ctx={ctx} />}
     </details>}
+    </>}
   </section>
 }
 

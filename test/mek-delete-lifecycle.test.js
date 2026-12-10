@@ -105,9 +105,10 @@ const registrations=[]
 const effects=[]
 const hostSnapshot={byId:{},ids:[]};const list={getSnapshot:()=>hostSnapshot,subscribe:()=>()=>{}}
 const projectBoard={Drawer:({sessionId,close})=>React.createElement('dialog',{open:true,'aria-label':'Project board','data-fixture-session':sessionId},React.createElement('button',{onClick:close},'Close project board'))}
+let detachBoard, botUi
 exports.apply({
- inject: (services, start) => {if(services.includes('mekBoardUi'))start({mekBoardUi:projectBoard})},
- provide: () => {},
+ inject: (services, start) => {if(services.includes('mekBoardUi'))detachBoard=start({mekBoardUi:projectBoard})},
+ provide: (key,value) => { if(key==='mekBotUi') botUi=value },
  get: name => name === 'uiSession' ? { get sessionStatus() { throw new Error('cannot get property "uiSession.sessionStatus" without inject') } } : undefined,
  effect: create => effects.push(create()),slots:{inject:(_,work)=>work(),register:(seat,component)=>registrations.push({seat,component})},sessions:{list,refresh(){}},layout:{selectPanel(){}},uiWorkspace:{openSession(){}}
 })
@@ -185,6 +186,21 @@ try {
  assert.equal(document.querySelector('main[data-mek-session="main"]')!==null,true)
  await click('dialog[aria-label="Project board"] button')
  assert.equal(document.querySelector('dialog[aria-label="Project board"]'),null)
+ assert.equal(document.querySelector('.mek-team-tools [aria-label="Tasks"]'),null)
+ await click('.mek-team-tools [aria-label="Project board"]')
+ assert.ok(document.querySelector('dialog[aria-label="Project board"]'))
+ await click('dialog[aria-label="Project board"] button')
+ await act(async()=>{botUi.openTasks('main','root');await pause()})
+ assert.deepEqual([...document.querySelectorAll('.mek-task-panel [data-task-id]')].map(node=>node.dataset.taskId),['root'])
+ assert.ok(![...document.querySelectorAll('.bt-tabs [role=tab]')].some(node=>node.textContent==='Tasks'))
+ await click('[aria-label="Edit Bot"]')
+ await act(async()=>{[...document.querySelectorAll('summary')].find(node=>node.textContent==='Conversation execution settings').click();await pause()})
+ assert.ok([...document.querySelectorAll('summary')].some(node=>node.textContent==='Automatic dispatch'))
+ assert.equal(document.querySelector('.mek-task-panel [data-task-id="root"]'),null)
+ await click('[aria-label="Back to details"]')
+ await click('[aria-label="Close details"]')
+ // Exercise the standalone Bot fallback after the optional board plugin unloads.
+ await act(async()=>{detachBoard();await new Promise(resolve=>setTimeout(resolve,350))})
  todoFixtures=[
   {id:'todo-root',rootId:'todo-root',botId:'main',title:'One complete request',instruction:'One complete request',status:'running',startRequested:true,revision:1,dependencies:[],predecessors:[]},
   {id:'todo-future',rootId:'todo-future',botId:'main',title:'A future plan',instruction:'A future plan',status:'pending',revision:1,dependencies:[],predecessors:[]},

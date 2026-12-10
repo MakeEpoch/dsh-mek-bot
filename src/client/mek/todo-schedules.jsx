@@ -22,8 +22,8 @@ export function ScheduleCard({ rule, busy, mutate, initiallyOpen }) {
   </details>
 }
 
-export function PlanForm({ target, available, busy, save, close, board, workers = [], predecessors = [], existing, defaultWorker }) {
-  const [title, setTitle] = useState(existing?.title ?? ''), [kind, setKind] = useState('manual'), [time, setTime] = useState('09:00'), [date, setDate] = useState(''), [action, setAction] = useState('reminder')
+export function PlanForm({ target, available, busy, save, close, board, scheduleOnly = false, workers = [], predecessors = [], existing, defaultWorker }) {
+  const [title, setTitle] = useState(existing?.title ?? ''), [kind, setKind] = useState(scheduleOnly ? 'daily' : 'manual'), [time, setTime] = useState('09:00'), [date, setDate] = useState(''), [action, setAction] = useState('reminder')
   const [instruction, setInstruction] = useState(existing?.instruction ?? '')
   const [worker, setWorker] = useState(existing?.worker ?? '')
   const [criteria, setCriteria] = useState(existing?.criteria?.join('\n') ?? '')
@@ -72,7 +72,7 @@ export function PlanForm({ target, available, busy, save, close, board, workers 
         request.current = null
       }}>{predecessors.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
     </>}
-    {!existing && <label>{text('When', '何时处理')}<select aria-label={text('When', '何时处理')} value={kind} onChange={field(setKind)}><option value="manual">{board ? text('No schedule', '不设时间') : text('Start when ready', '稍后手动开始')}</option><option value="at" disabled={!available}>{text('At a set time', '指定时间')}</option><option value="daily" disabled={!available}>{text('Daily', '每天')}</option><option value="weekdays" disabled={!available}>{text('Weekdays', '工作日')}</option></select></label>}
+    {!existing && <label>{text('When', '何时处理')}<select aria-label={text('When', '何时处理')} value={kind} onChange={field(setKind)}>{!scheduleOnly && <option value="manual">{board ? text('No schedule', '不设时间') : text('Start when ready', '稍后手动开始')}</option>}<option value="at" disabled={!available}>{text('At a set time', '指定时间')}</option><option value="daily" disabled={!available}>{text('Daily', '每天')}</option><option value="weekdays" disabled={!available}>{text('Weekdays', '工作日')}</option></select></label>}
     {kind !== 'manual' && <>
       <label>{text('Beijing time', '北京时间')}{kind === 'at' ? <input required type="datetime-local" aria-label={text('Beijing date and time', '北京时间')} value={date} onChange={field(setDate)} /> : <input required type="time" aria-label={text('Beijing time', '北京时间')} value={time} onChange={field(setTime)} />}</label>
       <label>{text('At that time', '到时做什么')}<select aria-label={text('At that time', '到时做什么')} value={action} onChange={field(setAction)}><option value="reminder">{text('Remind me', '提醒我')}</option><option value="todo">{text('Create the next to-do', '生成本期待办')}</option><option value="execute">{text('Arrange execution', '自动安排执行')}</option></select></label>

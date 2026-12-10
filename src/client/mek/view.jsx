@@ -64,14 +64,15 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, pro
   const board = useSyncExternalStore(projectBoard.subscribe, projectBoard.getSnapshot)
   const [boardOpen, setBoardOpen] = useState(false)
   const [taskId, setTaskId] = useState()
+  actions.projectBoardAvailable = Boolean(board?.Drawer)
   actions.boardTabLabel = 'Tasks'
   actions.showTodoTab = false
-  actions.TaskPanel = useMemo(() => function TaskPanel({ sessionId }) {
+  actions.TaskPanel = useMemo(() => function TaskPanel({ sessionId, mode }) {
     const roster = hooks.useRoster(value => value)
     const bot = roster.byId[sessionId]
     const room = roster.roomsById[sessionId]
     const owner = room ?? bot
-    return <ConversationTaskPanel team={team} ctx={ctx} sessionId={sessionId} owner={owner} group={Boolean(room)} timeline={timeline} taskId={taskId} />
+    return <ConversationTaskPanel team={team} ctx={ctx} sessionId={sessionId} owner={owner} group={Boolean(room)} timeline={timeline} taskId={mode === 'source' ? taskId : undefined} mode={mode} />
   }, [team, ctx, hooks, timeline, taskId])
   actions.WechatLinks = useMemo(() => function Links(props) { return <WechatLinks {...props} editable={!team.roster.getSnapshot().readOnly} /> }, [team])
   actions.Queue = useMemo(() => function Queue({ sessionId }) {
@@ -81,6 +82,7 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, pro
     return ctx.sessions.retain ? <SessionQueue key={part} ctx={ctx} sessionId={part} editable={!roster.readOnly} /> : null
   }, [team, ctx])
   actions.taskUnread = (id, bucket) => {
+    if (actions.projectBoardAvailable) return false
     const snapshot = team.roster.getSnapshot()
     const target = snapshot.byId[id]?.id ?? snapshot.roomsById[id]?.id ?? id
     return (bucket === undefined || bucket === 'tasks') && team.taskInbox.has(target)
@@ -113,7 +115,7 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, nativeTasks, pro
         if (typeof request !== 'string') {
           setBoardOpen(false)
           setTaskId(request.taskId)
-          actions.showDetails(roomsById[id] ? id : currentPart(target), 'tasks')
+          actions.showDetails(roomsById[id] ? id : currentPart(target), request.taskId ? 'sourceTask' : 'details')
         }
       }
       requests.set(null)
