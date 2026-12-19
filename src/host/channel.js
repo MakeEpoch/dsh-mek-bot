@@ -42,6 +42,32 @@ export function install(rt) {
   // Models come from DSH, not state.json, so a provider added in Harness settings
   // changes the view without a new revision.
   const modelsKey = () => `${rt.cachedCatalog().map(entry => `${entry.ref}${entry.needsKey ? '!' : ''}${entry.reasoning ? `:${JSON.stringify(entry.reasoning)}` : ''}`).join(',')}|${rt.cachedDefault() ?? ''}`
+  // Keep location information in the authenticated UI, outside the model tools.
+  function locationReader() {
+    const titles = new Map(), ambiguous = new Set()
+    for (const project of ctx.workspaceRegistry?.list?.() ?? []) {
+      if (!project.title || project.id === state.workspaceId) continue
+      for (const id of project.sessionIds ?? []) {
+        if (titles.has(id)) ambiguous.add(id)
+        titles.set(id, project.title)
+      }
+    }
+    return (task, target) => {
+      const id = task.originSessionId
+      const roomId = rt.roomOwners.get(id) ?? rt.groupOwners.get(id)?.roomId ?? rt.pastOwners.get(id)?.roomId
+      const rooms = new Set(task.roomIds ?? task.work?.flatMap(work => [work.room, work.fromRoom].filter(Boolean)))
+      if (roomId) rooms.add(roomId)
+      if (target !== undefined && (rooms.size ? !rooms.has(target) : task.owner !== target)) return
+      const part = titles.has(id) ? id : task.groupTimelines?.[roomId]?.sessionId ?? id
+      const projectTitle = !ambiguous.has(part) && titles.get(part)
+      const workDir = rt.workDirOf?.({ roomId, botId: task.owner }) ?? rt.teamFolder?.()
+      return { ...task, ...(projectTitle && { projectTitle }), ...(workDir && { workDir }) }
+    }
+  }
+  function taskLocationMap() {
+    const locate = locationReader()
+    return task => locate(task)
+  }
   const view = ({ taskSummary = false } = {}) => ({
     revision: state.revision,
     workspaceId: state.workspaceId ?? null,
@@ -66,9 +92,9 @@ export function install(rt) {
     privateArchives: rt.archivesView(),
     exchangeTurns: state.exchangeTurns,
     questions: state.questions,
-    ...(rt.mekTasksView ? { tasks: rt.mekTasksView({ summary: taskSummary }) } : {}),
+    ...(rt.mekTasksView ? { tasks: rt.mekTasksView({ summary: taskSummary }).map(taskLocationMap()) } : {}),
     ...(rt.mekTeamView ? { mekTeam: rt.mekTeamView() } : {}),
-    ...(rt.mekTodosView ? { todos: rt.mekTodosView() } : {}),
+    ...(rt.mekTodosView ? { todos: rt.mekTodosView({ locations: true }) } : {}),
     ...(rt.mekBoardsView ? { boards: rt.mekBoardsView() } : {}),
     ...(rt.mekTodoSchedulesView ? { todoSchedules: rt.mekTodoSchedulesView() } : {}),
     views: state.views ?? {},
@@ -141,7 +167,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   const READS = new Set(['state', 'models', 'efforts', 'providers', 'provider-models', 'earlier', 'chat', 'run-stats', 'room-progress', 'room-chat', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library'])
-  for (const endpoint of ['mek-task-list', 'mek-task-detail', 'mek-todo-list', 'mek-todo-schedule-list', 'mek-activity-list', 'mek-notices', 'mek-browser-state', 'mek-policy-view', 'mek-knowledge-list', 'mek-workflow-list', 'mek-resource-list']) READS.add(endpoint)
+  for (const endpoint of ['mek-task-list', 'mek-task-detail', 'mek-todo-list', 'mek-todo-projects', 'mek-todo-schedule-list', 'mek-activity-list', 'mek-notices', 'mek-browser-state', 'mek-policy-view', 'mek-knowledge-list', 'mek-workflow-list', 'mek-resource-list']) READS.add(endpoint)
   READS.add('image')
   READS.add('mek-wechat-view')
 
@@ -210,7 +236,9 @@ export function install(rt) {
         if (endpoint === 'mek-task-list') { await rt.load(); return ok(rt.mekTaskHistory?.(body) ?? { tasks: [], nextCursor: null }) }
         if (endpoint === 'mek-task-detail') {
           await rt.load()
-          const task = rt.mekTaskView?.(String(body.taskId ?? ''))
+          const id = String(body.taskId ?? '')
+          const detail = rt.mekTaskView?.(id)
+          const task = detail?.id === id && locationReader()(detail, body.target)
           return task ? ok(task) : fail('Unknown team task', 'bot/not-found')
         }
         await rt.load()

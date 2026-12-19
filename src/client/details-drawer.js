@@ -212,7 +212,10 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
-  useEffect(() => { setTab(tabOf(startTab)); setView(startTab === 'settings' && (owner || room) ? 'settings' : 'overview') }, [startTab])
+  useEffect(() => {
+    if (startTab !== 'settings') setTab(tabOf(startTab))
+    setView(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
+  }, [startTab])
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const [executionSettingsOpen, setExecutionSettingsOpen] = useState(false)
@@ -255,6 +258,11 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
           h('summary', null, t('Conversation execution settings')), executionSettingsOpen ? h(TaskPanel, { sessionId, mode: 'settings' }) : null) : null,
         bot ? h(BotSettingsForm, { bot, roster, actions, run }) : h(GroupSettingsForm, { room, roster, actions, run, onDeleted: close })),
     ]
+  }
+  if (tab === 'sourceTask' && TaskPanel && (bot || room)) {
+    const back = () => { setTab('details'); actions.showDetails(sessionId, 'details') }
+    return h('div', { className: 'bt-drawer-body mek-task-drawer', 'data-move': move },
+      h(TaskPanel, { key: sessionId, sessionId, mode: 'source', navigation: { back, close, hasStrip } }))
   }
   // The `···` button holds Browser, a new side chat, and DSH's right-column
   // tabs; it hides when none of them applies.
@@ -302,10 +310,9 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
       h('span', { ref: glide.thumb, className: 'bt-thumb', 'aria-hidden': true }),
       tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': tab === key,
         onClick: () => { setTab(key); if (TaskPanel) actions.showDetails(sessionId, key) } }, t(TAB_LABELS[key])))) : null,
-    h('div', { key: `body:${tab}`, className: `bt-drawer-body${tab === 'sourceTask' ? ' mek-task-drawer' : ''}`, 'data-move': move },
+    h('div', { key: `body:${tab}`, className: 'bt-drawer-body', 'data-move': move },
       errorLine,
       tab === 'details' ? identity : null,
-      tab === 'sourceTask' && TaskPanel ? h(TaskPanel, { key: sessionId, sessionId, mode: 'source' }) : null,
       room && tab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, openSettings: () => setView('settings') }) : null,
       bot && tab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),

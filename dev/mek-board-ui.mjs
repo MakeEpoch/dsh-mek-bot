@@ -43,9 +43,15 @@ try {
   }
   const one = await openDrawer()
   const two = await openDrawer()
-  const projectId = await one.drawer.getByRole('combobox', { name: 'Project', exact: true }).inputValue()
+  async function selected(drawer) {
+    await drawer.locator('.mek-board-project-trigger').click()
+    const project = await drawer.locator('[role=option][aria-selected=true]').getAttribute('data-project-id')
+    await drawer.locator('[role=option][aria-selected=true]').click()
+    return project
+  }
+  const projectId = await selected(one.drawer)
   assert.ok(projectId)
-  assert.equal(await two.drawer.getByRole('combobox', { name: 'Project', exact: true }).inputValue(), projectId)
+  assert.equal(await selected(two.drawer),projectId)
   const board = (endpoint, body = {}) => call('/api/mek/board', endpoint, { projectId, ...body })
   const roster = await call('/api/bot', 'state')
   const workers = (await board('read')).botTargets
@@ -54,7 +60,7 @@ try {
   await call('/api/bot', 'update-bot', { id: target.id, model: roster.defaultModel })
   const requestId = randomUUID()
   const title = `Check dispatch ${requestId.slice(0, 8)}`
-  const data = await board('create', { title, requestId, bot: { target: target.id }, instruction: 'MEK_BOARD_FIXTURE_DELIVERY', criteria: ['Return evidence'] })
+  const data = await board('create', { title, requestId, bot: { target: target.id }, instruction: 'MEK_BOARD_FIXTURE_DELIVERY', criteria: ['Return evidence', 'Check delivery'] })
   const card = data.cards.find(item => item.title === title)
   assert.ok(card)
   await Promise.all([one, two].map(({ drawer }) => drawer.getByRole('button', { name: title, exact: true }).waitFor()))
@@ -70,11 +76,47 @@ try {
   }
   assert.equal(work.column, 'review')
   assert.ok(work.report.evidence)
-  await board('accept', { id: card.id, revision: work.revision, botVersion: work.botVersion, summary: 'Fixture accepted', evidence: work.report.evidence })
+  await remaining.drawer.locator('[data-board-column="review"]').getByRole('button', { name: title, exact: true }).click()
+  const modal = remaining.drawer.locator('.mek-board-review')
+  const accept = modal.locator('[data-review-action="accept"]')
+  const revise = modal.locator('[data-review-action="return"]')
+  assert.equal(await modal.locator('textarea,input').count(), 0)
+  await revise.click()
+  const reason = 'Please check the remaining issue. MEK_BOARD_FIXTURE_REWORK'
+  await modal.locator('textarea').fill('  ')
+  assert.ok(await revise.isDisabled())
+  await modal.locator('textarea').fill(reason)
+  await remaining.page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'hidden' })
+  assert.ok(await remaining.drawer.isVisible())
+  const reviewCard = remaining.drawer.getByRole('button', { name: title, exact: true })
+  assert.ok(await reviewCard.evaluate(node => node === document.activeElement))
+  await reviewCard.click()
+  if (await accept.isVisible()) await revise.click()
+  assert.equal(await modal.locator('textarea').inputValue(), reason)
+  await revise.click()
+  await modal.waitFor({ state: 'hidden' })
+  for (let i = 0; i < 100; i++) {
+    const revised = (await board('read')).cards.find(item => item.id === card.id)
+    if (revised.column === 'review' && revised.report?.summary.includes('Revised board fixture')) {
+      assert.equal(revised.bot.id, work.bot.id)
+      break
+    }
+    await delay(200)
+  }
+  await remaining.drawer.locator('[data-board-column="review"]').getByRole('button', { name: title, exact: true }).click()
+  await modal.getByText('Revised board fixture returned.', { exact: true }).waitFor()
+  assert.equal(await modal.locator('textarea,input').count(), 0)
+  await accept.click()
+  await modal.waitFor({ state: 'hidden' })
+  const accepted = (await board('read')).cards.find(item => item.id === card.id)
+  assert.equal(accepted.column, 'done')
+  assert.equal(accepted.report.summary, 'Revised board fixture returned.')
+  assert.ok(!accepted.checks?.length)
   await remaining.drawer.locator('[data-board-column="done"]').getByRole('button', { name: title, exact: true }).waitFor()
   assert.equal(streams.length, 2)
   assert.deepEqual(errors, [])
-  console.log('Project board: two Bot drawers, one shared stream, takeover, dispatch, report, and acceptance passed.')
+  console.log('Project board: two Bot drawers, one shared stream, takeover, dispatch, send back, same-task rework, and one-click approval passed.')
 } catch (error) {
   console.error(String(error.stack ?? error).replace(/token=[^\s"']+/g, 'token=[redacted]'))
   process.exitCode = 1

@@ -6,7 +6,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 // Escape closes only the newest open layer, so a dialog over the details pane does
 // not take the pane down with it.
 const escapeLayers = []
-const onEscapeKey = (event) => { if (event.key === 'Escape') escapeLayers.at(-1)?.current() }
+const onEscapeKey = event => {
+  // The browser delivers cancel to the topmost native dialog after keydown.
+  // Keep the underlying Bot drawer intact until that dialog has closed.
+  if (event.key !== 'Escape' || event.defaultPrevented || event.target?.closest?.('dialog[open]')) return
+  escapeLayers.at(-1)?.current()
+}
 export function useEscape(onClose) {
   const ref = useRef(onClose)
   ref.current = onClose

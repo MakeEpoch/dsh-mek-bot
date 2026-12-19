@@ -10,6 +10,7 @@ import { failureLine } from './turns.js'
 import { isGroupAcknowledgement } from '../shared/group-task-text.js'
 import { SOURCE_KIND, TEXT_KEPT } from './constants.js'
 import { messagePreview } from './mek-message-preview.js'
+import { repeatedRequest, repeatedRounds, reworkAdvice } from './mek-rework.js'
 
 export function groupTimelineRef(root, roomId) {
   const links = root?.groupTimelines
@@ -100,6 +101,7 @@ export function install(rt) {
   rt.mekTaskSubscribe = listener => { subscribers.add(listener); return () => subscribers.delete(listener) }
   const workOf = id => own(data().works, id)
   const rootOf = id => own(data().roots, workOf(id)?.rootId ?? id)
+  rt.mekRepeatedOutcome = work => repeatedRounds(work, workOf) > 1
   const currentWorks = root => Object.values(data().works).filter(work => work.rootId === root.id && work.status !== 'superseded')
   function branchOf(id) {
     const branch = new Set([id])
@@ -109,14 +111,30 @@ export function install(rt) {
     }
     return branch
   }
+  rt.mekCheckWorkBranch = work => {
+    const branch = branchOf(work.id)
+    const openChildren = Object.values(data().works).filter(child => child.id !== work.id && branch.has(child.id) && !['completed', 'abandoned', 'cancelled', 'superseded'].includes(child.status))
+    const openDecisions = Object.values(data().decisions).filter(decision => branch.has(decision.workId) && decision.status === 'open')
+    const openDeliveries = Object.values(data().outbox).filter(item => ['pending', 'sending', 'uncertain'].includes(item.status)
+      && (branch.has(item.id) || branch.has(item.args?.work)
+        || (item.status === 'uncertain' && branch.has(item.args?.replyTo))))
+    const unresolved = [
+      ...openChildren.map(child => `work ${child.id} (${child.status}${child.status === 'waiting_browser' ? ', close_browser_wait closes it' : ''})`),
+      ...openDecisions.map(decision => `question ${decision.id}`),
+      ...openDeliveries.map(item => `delivery ${item.id} (${item.status})`),
+    ]
+    if (unresolved.length) refuse(`Cannot accept work ${work.id} yet; resolve ${unresolved.join(', ')} first.`)
+  }
   const reviewAdvice = work => {
+    const rounds = repeatedRounds(work, workOf)
+    const advice = rounds > 1 ? `\n\n${reworkAdvice(rounds)}` : ''
     const planned = rt.mekTodoReviewAdvice?.(work)
-    if (planned) return planned
+    if (planned) return planned + advice
     const root = rootOf(work.id)
     const missing = currentWorks(root).filter(needsReport)
     return `\n\n[Task review required]\nTask ${root.id}; returned work ${work.id}. Read the retained result with read_task. ${missing.length
       ? `Structured completed reports are missing for: ${missing.map(item => item.id).join(', ')}. Use read_task to identify the affected returned assignment and its original delegator. The owner or original delegator can use supplement_bot_report with the exact returned worker id and verified evidence from its retained result. This does not dispatch work. Leave it pending if evidence is missing.`
-      : 'Review the result and verification evidence. Use finish_bot_task when all assignments, decisions and acceptance criteria are settled; use revise_bot_task for concrete corrections. A returned result does not accept the user task automatically.'}`
+      : 'Review the result and verification evidence. Use finish_bot_task when all assignments, decisions and acceptance criteria are settled; use revise_bot_task for concrete corrections. A returned result does not accept the user task automatically.'}${advice}`
   }
   // Why a task cannot be closed, derived from durable work rather than discovered
   // only when someone calls finish. Every entry names the exact record id, so the
@@ -149,7 +167,7 @@ export function install(rt) {
     for (const delivery of Object.values(data().outbox)) if (delivery.rootId === root.id && ['pending', 'sending', 'uncertain'].includes(delivery.status)) {
       items.push({ kind: 'uncertain_delivery', id: delivery.id, since: root.updatedAt ?? now, detail: `delivery is ${delivery.status}` })
     }
-    if (!items.length) {
+    if (!items.length && !(root.status === 'completed' && root.humanApproval)) {
       const missing = (root.criteria ?? []).filter(criterion => !(root.checks ?? []).some(check => check.criterion === criterion && check.passed === true && String(check.evidence ?? '').trim()))
       if (missing.length) items.push({ kind: 'criteria', id: root.id, since: root.updatedAt ?? now, detail: `${missing.length} acceptance criteria have no passed check with evidence` })
     }
@@ -248,6 +266,7 @@ export function install(rt) {
     if (workOf(options.parent)?.status === 'abandoned') refuse('The user gave up waiting for this assignment.')
     const root = rootOf(options.rootId) ?? rootFor(options.from, options.parent, options.sessionId)
     if (final(root)) refuse('This task has ended. Start a new task explicitly.')
+    rt.mekCheckTodoDelegate?.(options)
     rt.mekPolicyGuard?.({ root, action: 'delegate', work: options })
     open(id, options)
     data().works[id] = { ...options, id, rootId: root.id, status: 'queued', createdAt: Date.now(), attempt: 1 }
@@ -1003,16 +1022,7 @@ export function install(rt) {
     if (work.acceptance && work.status === 'completed') return JSON.stringify(work.acceptance)
     if (work.status !== 'review' || !completedReport(work) || !work.resultAt) refuse('Read a returned completed report with verification evidence before accepting this assignment.')
     if (rt.mekTodoReviewAdvice?.(work)) refuse('This assignment belongs to a to-do. Use control_todo accept with its current revision.')
-    const branch = branchOf(work.id)
-    const openChildren = Object.values(data().works).filter(child => child.id !== work.id && branch.has(child.id) && !['completed', 'abandoned', 'cancelled', 'superseded'].includes(child.status))
-    const openDecisions = Object.values(data().decisions).filter(decision => branch.has(decision.workId) && decision.status === 'open')
-    const openDeliveries = Object.values(data().outbox).filter(item => branch.has(item.id) && ['pending', 'sending', 'uncertain'].includes(item.status))
-    const unresolved = [
-      ...openChildren.map(child => `work ${child.id} (${child.status}${child.status === 'waiting_browser' ? ', close_browser_wait closes it' : ''})`),
-      ...openDecisions.map(decision => `question ${decision.id}`),
-      ...openDeliveries.map(item => `delivery ${item.id} (${item.status})`),
-    ]
-    if (unresolved.length) refuse(`Cannot accept work ${work.id} yet; resolve ${unresolved.join(', ')} first.`)
+    rt.mekCheckWorkBranch(work)
     if (!String(summary ?? '').trim() || !String(evidence ?? '').trim()) refuse('Record the accepted result and concrete evidence.')
     work.status = 'completed'
     work.acceptance = { summary: String(summary), evidence: String(evidence), by: self, at: Date.now() }
@@ -1099,6 +1109,9 @@ export function install(rt) {
     summary: { type: 'string', required: true, description: 'Concrete outcome or precise reason the work could not finish' },
     evidence: { type: 'string', required: true, description: 'Checks actually run and their results; explicitly identify anything unverified' },
     artifacts: { type: 'array', items: { type: 'string' }, description: 'Paths or URLs of deliverables and evidence' },
+    verification: { type: 'array', description: 'Independent reviewer only, one observation per check in order.', items: { type: 'object', additionalProperties: false,
+      properties: { result: { type: 'string', enum: ['passed', 'failed', 'unverified'] }, evidence: { type: 'string' } } } },
+    correction: { type: 'string', description: 'Only if explicitly enabled on independent review. Describe one reversible in-scope correction for failed checks.' },
   }, async (args, exec) => {
     const work = activeWork(exec.agent?.id, { allowAbandoned: true })
     if (!work || final(rootOf(work.rootId))) {
@@ -1108,8 +1121,12 @@ export function install(rt) {
     if (work.status === 'waiting_decision') refuse('A question is still open; this task cannot finish yet.')
     if (rt.mekDecisionTurnPaused(work.id, rt.live.get(exec.agent?.id)?.info)) refuse('This turn paused for an owner decision. Report from the resumed turn.')
     if (!['completed', 'blocked', 'failed'].includes(args.status) || !String(args.summary ?? '').trim() || !String(args.evidence ?? '').trim()) refuse('Give a valid status, concrete summary, and verification evidence.')
+    const previousReport = work.report
+    const review = await rt.mekReviewReport?.(work, args, exec.agent?.session ?? exec.agent)
+    if (activeWork(exec.agent?.id, { allowAbandoned: true }) !== work || final(rootOf(work.rootId)) || work.report !== previousReport
+      || ['cancelled', 'superseded', 'waiting_decision'].includes(work.status)) refuse('The assignment changed while checking the report.')
     work.sourceSessionId = exec.agent?.id
-    work.report = { sourceSessionId: exec.agent?.id, status: args.status, summary: String(args.summary), evidence: String(args.evidence), artifacts: (args.artifacts ?? []).map(String) }
+    work.report = { ...review, sourceSessionId: exec.agent?.id, status: args.status, summary: String(args.summary), evidence: String(args.evidence), artifacts: review?.artifacts ?? (args.artifacts ?? []).map(String) }
     work.outcome = args.status === 'completed' ? 'review' : args.status
     await save()
     exec.concludeTurn?.()
@@ -1117,33 +1134,37 @@ export function install(rt) {
   })
   register('revise_bot_task', 'Request corrections or missing verification for a returned result. Reopens the same delegated task instead of creating an unrelated conversation.', {
     task_id: idParam, feedback: { type: 'string', required: true, description: 'Specific corrections and acceptance checks still required' },
-  }, async ({ task_id, feedback }, _exec, self, { todoReview } = {}) => {
+  }, async ({ task_id, feedback }, _exec, self, { todoReview, humanReview, correctionFor, reopenTodo } = {}) => {
     const work = workOf(task_id)
-    if (!work || work.from !== self || !['review', 'failed', 'blocked'].includes(work.status)) refuse('Only the delegating Bot can revise a returned task.')
+    if (!work || work.from !== self || (!['review', 'failed', 'blocked'].includes(work.status) && !((humanReview || correctionFor || reopenTodo) && work.status === 'completed'))) refuse('Only the delegating Bot can revise a returned task.')
     const root = rootOf(work.rootId)
     if (final(root)) refuse('This task has ended.')
     if (!String(feedback ?? '').trim()) refuse('Describe the required correction.')
-    rt.mekCanReviseTodo?.(work, todoReview)
+    const inputs = rt.mekCanReviseTodo?.(work, todoReview, correctionFor)
     if (work.to && work.groupRoot && workOf(work.groupRoot)?.resultAt) refuse(`Revise the returned group aggregate ${work.groupRoot}, so its original owner receives the new result.`)
     if (work.to ? !rt.botOf(work.to) : !rt.roomOf(work.room)) refuse('The worker or group no longer exists. Delegate the remaining work to an available Bot.')
+    const replaced = branchOf(work.id)
+    if ([...replaced].some(id => workOf(id)?.status === 'unknown') || Object.values(data().outbox).some(item =>
+      item.status === 'uncertain' && item.rootId === root.id &&
+      [item.id, item.args?.work, item.args?.replyTo].some(id => replaced.has(id)))) {
+      refuse('This assignment has an uncertain outcome. Reconcile its delivery before requesting another attempt.')
+    }
+    // Only the authenticated review handlers supply these internal options.
+    // Public tool arguments cannot waive this guard or any policy budget.
+    if (todoReview !== true && humanReview !== true) {
+      const rounds = repeatedRounds(work, workOf)
+      if (repeatedRequest(rounds, work, feedback)) refuse(reworkAdvice(rounds))
+    }
     // A new exchange retains the task identity but cannot be confused with the
     // previous attempt's durable reply during restart reconciliation.
     rt.mekPolicyGuard?.({ root, action: 'revise', work })
     const id = randomUUID()
     open(id, { from: work.from, ...(work.to ? { to: work.to } : { room: work.room }), ...(work.fromRoom ? { fromRoom: work.fromRoom } : {}), ...(own(state.works, work.parent) ? { parent: work.parent } : {}) })
-    const next = { ...work, id, previous: work.id, status: 'queued', attempt: work.attempt + 1, instruction: `Original task: ${work.instruction}\nRevision required: ${feedback}`, revisionFeedback: feedback, createdAt: Date.now() }
-    for (const key of ['browserHold', 'restartResumeId', 'reviewNoticeId', 'dispatching', 'members', 'groupMentions', 'unstartedFailure', 'groupFailureRoom', 'result', 'resultLength', 'resultAt', 'resultExchangeId', 'resultSessionId', 'outcome', 'report']) delete next[key]
-    work.status = 'superseded'
-    const replaced = new Set([work.id])
-    let grew = true
-    while (grew) {
-      grew = false
-      for (const item of Object.values(data().works)) if (replaced.has(item.parent) && !replaced.has(item.id)) {
-        replaced.add(item.id); item.status = 'superseded'; grew = true
-      }
-    }
+    const next = { ...work, id, previous: work.id, status: 'queued', attempt: work.attempt + 1, instruction: `${inputs?.instruction ?? work.instruction}\nRevision required: ${feedback}`, revisionFeedback: feedback, createdAt: Date.now() }
+    for (const key of ['acceptance', 'browserHold', 'restartResumeId', 'reviewNoticeId', 'dispatching', 'members', 'groupMentions', 'unstartedFailure', 'groupFailureRoom', 'result', 'resultLength', 'resultAt', 'resultExchangeId', 'resultSessionId', 'outcome', 'report']) delete next[key]
+    for (const previous of replaced) workOf(previous).status = 'superseded'
     data().works[id] = next
-    rt.mekTodoRevised?.(work, next)
+    rt.mekTodoRevised?.(work, next, inputs)
     touch(root)
     if (!next.to && next.room) {
       next.groupRoot = next.id
@@ -1163,9 +1184,13 @@ export function install(rt) {
   register('finish_bot_task', 'Accept a task after reviewing its results and verification. Refuses while any delegated work, decision, failure, or uncertain delivery remains unresolved.', {
     task_id: idParam, summary: { type: 'string', required: true, description: 'Accepted outcome, evidence, artifacts, and any explicitly disclosed limitations' },
     checks: { type: 'array', description: 'One passed check with evidence for each task criterion', items: { type: 'object', additionalProperties: false, properties: { criterion: { type: 'string', required: true }, evidence: { type: 'string', required: true }, passed: { type: 'boolean', required: true } } } },
-  }, async ({ task_id, summary, checks = [] }, _exec, self, { todoAcceptance } = {}) => {
+  }, async ({ task_id, summary, checks = [] }, _exec, self, { todoAcceptance, humanApproval } = {}) => {
     const root = requireOwner(task_id, self)
-    rt.mekCanFinishTodo?.(root.id, todoAcceptance)
+    const verification = rt.mekCanFinishTodo?.(root.id, todoAcceptance)
+    if (verification) {
+      await verification
+      if (requireOwner(task_id, self) !== root) refuse('The task changed during verification.')
+    }
     const work = Object.values(data().works).filter(item => item.rootId === root.id)
     const attention = work.filter(item => BLOCKING_WORK.includes(item.status))
     if (attention.length) refuse(`Cannot finish task ${root.id} yet; ${blockerText(attention.map(item => ({ kind: item.status, id: item.id })))} still needs attention. Resolve, revise or close each one first.`)
@@ -1177,8 +1202,9 @@ export function install(rt) {
     const missing = work.filter(needsReport)
     if (missing.length) refuse(`Cannot finish task ${root.id} yet; work ${missing.map(item => item.id).join(', ')} did not return a structured completed result. Use supplement_bot_report with that exact work id, or close_browser_wait when a browser wait will not return.`)
     const unchecked = (root.criteria ?? []).filter(criterion => !checks.some(check => check.criterion === criterion && check.passed === true && String(check.evidence ?? '').trim()))
-    if (unchecked.length) refuse(`Cannot finish task ${root.id} yet; every task criterion needs a passed check with evidence. Missing: ${unchecked.map(item => JSON.stringify(String(item).slice(0, 80))).join(', ')}.`)
+    if (!humanApproval && unchecked.length) refuse(`Cannot finish task ${root.id} yet; every task criterion needs a passed check with evidence. Missing: ${unchecked.map(item => JSON.stringify(String(item).slice(0, 80))).join(', ')}.`)
     rt.mekPolicyGuard?.({ root, action: 'finish' })
+    if (humanApproval) root.humanApproval = true
     root.checks = checks
     for (const item of work) if (item.status === 'review') item.status = 'completed'
     root.status = 'completed'; root.summary = String(summary); root.updatedAt = Date.now()
@@ -1247,11 +1273,22 @@ export function install(rt) {
     await save()
     return taskView(root)
   }
-  rt.mekTaskReviewAction = async ({ taskId, updatedAt, action, workId, resultAt, summary, evidence, checks, feedback }) => {
+  rt.mekTaskReviewAction = async ({ taskId, updatedAt, action, workId, resultAt, summary, evidence, checks, feedback, humanApproval }) => {
     const root = rootOf(taskId)
     if (!root || root.id !== taskId || final(root) || !rt.botOf(root.owner)) refuse('This task is no longer open.')
     if (updatedAt !== root.updatedAt) refuse('The task changed. Refresh it and review the current result.')
     if (action === 'archive') return archive(root, summary)
+    if ((action === 'accept' && humanApproval === true) || action === 'revise') {
+      if (Object.values(state.mekTodos?.tasks ?? {}).some(task => task.executionId === taskId)) refuse('Review this task through its to-do.')
+      if (taskView(root).status !== 'review') refuse('This task is no longer awaiting review.')
+    }
+    if (action === 'accept' && humanApproval === true) {
+      const reports = currentWorks(root).filter(item => ['review', 'completed'].includes(item.status) && completedReport(item))
+      const outcome = reports.map(item => item.report.summary).join('\n').slice(0, TEXT_KEPT)
+      if (!outcome) refuse('Read the completed report before accepting.')
+      await commands.get('finish_bot_task')({ task_id: taskId, summary: outcome }, {}, root.owner, { humanApproval: true })
+      return taskView(root)
+    }
     if (action === 'accept') {
       if (!Array.isArray(checks) || checks.some(check => !check || typeof check.criterion !== 'string' || check.passed !== true || typeof check.evidence !== 'string')) refuse('Review every acceptance criterion.')
       await commands.get('finish_bot_task')({ task_id: taskId, summary: [reviewText(summary, 'the accepted outcome'), reviewText(evidence, 'evidence you reviewed')].join('\n\n'), checks: checks.map(check => ({ ...check, evidence: reviewText(check.evidence, 'evidence for each criterion') })) }, {}, root.owner)
@@ -1259,9 +1296,14 @@ export function install(rt) {
     }
     const work = workOf(workId)
     if (!work || work.rootId !== root.id || work.resultAt !== resultAt) refuse('The assignment changed. Refresh it and review its current result.')
+    if (action === 'revise') {
+      if (!['review', 'completed'].includes(work.status) || !work.resultAt) refuse('Choose a returned assignment.')
+      await commands.get('revise_bot_task')({ task_id: work.id, feedback: reviewText(feedback, 'the required changes') }, {}, work.from, { humanReview: true })
+      return taskView(root)
+    }
     if (action === 'retry') {
-      if (!['blocked', 'failed'].includes(work.status)) refuse('Choose a blocked or failed assignment.')
-      await commands.get('revise_bot_task')({ task_id: work.id, feedback: reviewText(feedback, 'what changed and what still needs checking') }, {}, work.from)
+      if (!['blocked', 'failed'].includes(work.status) && !(work.status === 'review' && rt.mekRepeatedOutcome(work))) refuse('Choose a blocked or failed assignment.')
+      await commands.get('revise_bot_task')({ task_id: work.id, feedback: reviewText(feedback, 'what changed and what still needs checking') }, {}, work.from, { humanReview: true })
       return taskView(root)
     }
     if (action !== 'report') refuse('Choose a task review action.')
@@ -1392,7 +1434,11 @@ export function install(rt) {
       else if (waiting) status = waiting
       else if (known.some(item => item.kind === 'missing_report')) status = 'needs_report'
       else if (known.some(item => item.kind === 'unaccepted')) status = 'review'
-      else if (!known.length) status = active.length ? 'review' : 'needs_start'
+      // Returned work with nothing left open is waiting on the owner. A task the
+      // owner is doing directly has no work row; keep the status they recorded
+      // (running, blocked, failed, needs_user) instead of showing it as unassigned.
+      else if (!known.length && active.length) status = 'review'
+      else if (!known.length && !['running', 'blocked', 'failed', 'needs_user'].includes(root.status)) status = 'needs_start'
     }
     const title = fallbackTitle(root.title, root.goal, root.summary, ...visible.map(work => work.instruction)) ?? 'Task'
     const archivable = root.owner === self && canArchive(root, active, decisions, deliveries)
@@ -1403,7 +1449,7 @@ export function install(rt) {
     }))
     return { ...task, title, status, ...(links ? { groupTimelines } : {}), ...(archivable ? { canArchive: true } : {}),
       blockers: items.map(item => ({ kind: item.kind, id: item.id, detail: item.detail, ...(item.waitedMinutes === undefined ? {} : { waitedMinutes: item.waitedMinutes }), ...(item.stale ? { stale: true } : {}), ...(item.stalled ? { stalled: true } : {}), ...(item.sessionUnconfirmed ? { sessionUnconfirmed: true } : {}) })),
-      work: visible.map(({ resultExchangeId, resultSessionId, reviewNoticeId, dispatchKeys, ...item }) => ({ ...item, ...(!final(root) && needsReport(item) ? { status: 'needs_report' } : {}), name: rt.botOf(item.to)?.name ?? rt.roomOf(item.room)?.name ?? 'Unavailable Bot' })),
+      work: visible.map(({ resultExchangeId, resultSessionId, reviewNoticeId, dispatchKeys, ...item }) => ({ ...item, ...(!final(root) && rt.mekRepeatedOutcome(item) ? { repeatedOutcome: true } : {}), ...(!final(root) && needsReport(item) ? { status: 'needs_report' } : {}), name: rt.botOf(item.to)?.name ?? rt.roomOf(item.room)?.name ?? 'Unavailable Bot' })),
       decisions: decisions.filter(item => root.owner === self || item.worker === self),
       deliveries: deliveries.map(item => ({ id: item.id, status: item.status, error: item.error })) }
   }
@@ -1431,7 +1477,7 @@ export function install(rt) {
       if (!summary) return task
       const { id, owner, title, status, createdAt, updatedAt, originSessionId, groupTimelines } = task
       const roomIds = [...new Set(task.work.flatMap(work => [work.fromRoom, work.room]).filter(Boolean))]
-      return { id, owner, title, status, createdAt, updatedAt, originSessionId, roomIds, ...(groupTimelines ? { groupTimelines } : {}),
+      return { id, owner, title, status, createdAt, updatedAt, originSessionId, roomIds, criteriaCount: task.criteria?.length ?? 0, ...(groupTimelines ? { groupTimelines } : {}),
         inboxFingerprint: taskFingerprint({ kind: 'legacy', record: task }) }
     })
   rt.mekApprovalOwner = sessionId => {
@@ -1662,7 +1708,7 @@ export function install(rt) {
 Before substantive work, align the intended outcome, constraints and concrete acceptance checks. Read available files and records yourself; ask the user only for decisions that remain open, grouped in one concise round with recommended answers. When the request is already clear, proceed without another confirmation.
 You coordinate this group's substantive work: clarify the goal, assign suitable members, resolve questions, review evidence, and deliver the outcome here. Do not silently take over specialist work when a suitable member is available. Casual chat and quick factual answers need no task or delegation.
 Available members (name and role): ${peers.map(bot => JSON.stringify({ name: bot.name, role: bot.role ?? '' })).join('; ') || '(none)'}.
-Use list_bots to read member responsibilities when needed. For substantive work, retain one main task with plan_todo, give it a concise outcome-based title, split independent work among suitable members, and control_todo start it. Design before implementation and implementation before verification when the user requires those dependencies; do not invent stages for a simple request. If continuing formal work outside a to-do, message_bot performs the delegation; use task_title and the exact task_id for a follow-up. Naming a member or writing @Name in progress text is not a formal assignment.
+Use list_bots to read member responsibilities when needed. For multiple deliverables or independent verification use plan_bot_delivery to create one pending tree. Specify outcomes, earlier prerequisites and checks; for consequential work set high_impact. For other substantive work, retain one main task with plan_todo, give it a concise outcome-based title, split independent work among suitable members, and control_todo start it. Design before implementation and implementation before verification when the user requires those dependencies; do not invent stages for a simple request. If continuing formal work outside a to-do, message_bot performs the delegation; use task_title and the exact task_id for a follow-up. Naming a member or writing @Name in progress text is not a formal assignment.
 Dispatch before claiming that work was assigned. Do not say "I told X" without a successful dispatch receipt. If the user requested only a plan or needs to approve implementation, present the plan or question and end the turn. Do not assign the pending work, including preparation for that work, until the user authorizes it. For "remember this" record without starting. Start independent assignments together; wait for dependent results and never redo a member's active assignment yourself. If no suitable member exists or the user explicitly asks you to do it, explain briefly and do the necessary work yourself.
 If no task state, tool work or new evidence changes, do not send another progress acknowledgement or repeatedly wake a member. Record the blocker or wait for the missing result or user decision.
 End your turn after successful dispatch while members work; their results wake you. Review returned reports and evidence, accept each checked step with control_todo accept (or accept_bot_work for formal work outside a to-do), request revisions on the same task, and deliver only verified outcomes. Use finish_bot_task only when the whole formal goal is satisfied. A reminder such as "remember to delegate" changes how you coordinate the ongoing goal; it is not a new goal or title. Read list_todos/list_tasks to recover the intended task instead of treating the latest sentence as the task.`

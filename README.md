@@ -20,7 +20,7 @@ dsh plugin --profile web add -w './dsh-mek-bot-<版本>.tgz'
 
 同一 profile 只启用一个 Bot 插件，并将 `autoInstallPeers` 保持为 `false`，由 DSH 提供宿主依赖。
 
-安装独立的 MEK 项目看板后，从私聊或群聊右上角的「更多 → 项目看板」可打开当前 DSH 工作区的看板。原会话的派工和定时任务仍可从「任务」进入。读取存量任务树和报告需要在同一 profile [启用官方 DSH Timeline](docs/configuration.md#启用官方时间线)。
+安装独立的 MEK 项目看板后，从私聊或群聊右上角的「更多 → 项目看板」可打开当前 DSH 工作区的看板。会话设置中的「会话执行设置」管理既有定时规则和自动派工。读取存量任务树和报告需要在同一 profile [启用官方 DSH Timeline](docs/configuration.md#启用官方时间线)。
 
 <details>
 <summary>从本地源码构建和安装</summary>
@@ -40,7 +40,7 @@ dsh plugin --profile web add -w "./$package"
 
 1. 在 DSH 左侧打开 **Bot**，进入主 Bot 的对话。
 2. 通过 Bot 菜单新建成员，为每个成员设置名字、职责、模型和工作目录。常用成员和群聊可以收藏到顶部。
-3. 试着对主 Bot 说“请让 Writer 起草说明，让 Reviewer 检查遗漏，最后把结论发回这里”。在会话的 **任务** 页查看派工、待决问题和验收进度。 [团队协作指南](docs/team-workflows.md)
+3. 试着对主 Bot 说“请让 Writer 起草说明，让 Reviewer 检查遗漏，最后把结论发回这里”。在原对话接收问题与结果，安装看板后还可查看任务进度。 [团队协作指南](docs/team-workflows.md)
 
 委派往来卡片显示任务标题与回报摘要，打开后定位具体消息。
 
@@ -61,6 +61,8 @@ flowchart LR
 ```
 
 ## 文档
+
+安装包附带配置说明。查看其余指南和源码时，请打开[仓库文档目录](https://github.com/MakeEpoch/dsh-mek-bot/tree/main/docs)。
 
 - [Bot 面板使用指南](docs/usage.md)
 - [任务与团队协作](docs/team-workflows.md)

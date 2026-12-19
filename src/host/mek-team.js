@@ -146,7 +146,7 @@ export function install(rt) {
     return config()
   }
 
-  rt.mekTeamView = () => ({ config: config(), events: eventsView(), policies: rt.mekPolicyView?.() ?? {}, knowledge: rt.mekKnowledgeView?.() ?? [], workflows: rt.mekWorkflowsView?.() ?? [], browser: rt.mekBrowserView?.() ?? { available: false } })
+  rt.mekTeamView = () => ({ ...(rt.mekAdvisorView && { advisor: rt.mekAdvisorView() }), config: config(), events: eventsView(), policies: rt.mekPolicyView?.() ?? {}, knowledge: rt.mekKnowledgeView?.() ?? [], workflows: rt.mekWorkflowsView?.() ?? [], browser: rt.mekBrowserView?.() ?? { available: false } })
   rt.mekNoticeView = () => {
     const approvals = rt.approvalsView().map(({ id, at, sessionId, botId, roomId, taskOwner, tool }) =>
       ({ id, at, sessionId, botId, roomId, taskOwner, tool }))

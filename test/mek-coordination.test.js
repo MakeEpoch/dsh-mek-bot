@@ -1821,3 +1821,32 @@ test('browser state carries a task summary and expands it through the detail end
   assert.equal(unchanged.tasks, undefined)
   assert.equal((await h.call('mek-task-detail', { taskId: 'unknown' })).error.code, 'bot/not-found')
 })
+
+test('history lookup is by root id in the source conversation and works past the summary cutoff', async t => {
+  const h = await host(t)
+  const roots = Object.fromEntries(Array.from({ length: 44 }, (_, i) => ['r' + i, {
+    id: 'r' + i, title: 'Historical ' + i, owner: 'a', originSessionId: 'a', status: 'completed', criteria: ['Check'], updatedAt: i + 1,
+  }]))
+  h.rt.state.mekTasks = { version: 1, roots, works: {}, decisions: {}, outbox: {} }
+  const { tasks } = (await h.call('state', { taskSummary: true })).value
+  assert.ok(!tasks.some(task => task.id === 'r0'))
+  assert.equal(tasks[0].criteriaCount, 1)
+  const read = target => h.call('mek-task-detail', { target, taskId: 'r0' })
+  assert.equal((await read('a')).value.title, 'Historical 0')
+  assert.equal((await read('d')).error.code, 'bot/not-found')
+})
+
+test('owner-executed tasks keep the recorded status when nobody else was assigned', async t => {
+  const h = await host(t)
+  const root = await h.rt.mekBeginTask({ owner: 'a', goal: 'Fix the locale conflict', criteria: ['Deployed'] })
+  assert.equal(task(h).status, 'running')
+  await h.rt.mekTaskUpdate(root.id, { progress: 'Pushed and installed', status: 'running' }, 'a')
+  assert.equal(task(h).status, 'running')
+  assert.equal(h.rt.mekTaskRoot(root.id).status, 'running')
+  await h.rt.mekTaskUpdate(root.id, { progress: 'Waiting for the user', status: 'needs_user' }, 'a')
+  assert.equal(task(h).status, 'needs_user')
+  await h.rt.mekTaskUpdate(root.id, { progress: 'Build failed', status: 'blocked' }, 'a')
+  assert.equal(task(h).status, 'blocked')
+  await h.rt.mekTaskUpdate(root.id, { progress: 'The check failed', status: 'failed' }, 'a')
+  assert.equal(task(h).status, 'failed')
+})

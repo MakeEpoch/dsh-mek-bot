@@ -31,6 +31,7 @@ import { basename, dirname, join } from 'node:path'
 import { BlockAssembler, HarnessError, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { replaceFile } from './files.js'
+import { rankMemory } from './memory-recall.js'
 import { inside, pendingPath, read as readPending, record as pendingRecord, relativePath, serialize as serializePending } from './memory-pending.js'
 import { splitRef, unquote } from './text.js'
 import { speakerOf } from '../shared/mentions.js'
@@ -46,8 +47,6 @@ const EMPTY_MAIN = '# Memory\n\n## Index\n'
 const INDEX = /^##\s+index\s*$/i
 const HEADING = /^#{1,6}\s/
 const META = /\s*\[([A-Za-z][\w-]*:[^\];]*(?:;\s*[A-Za-z][\w-]*:[^\];]*)*)\]\s*$/
-const RECALL_MAX = 30
-const QUERY_TERMS_MAX = 6
 const SOURCE_READ_MS = 5_000
 const MODEL_TIMEOUT_MS = 120_000
 const SUMMARY_MAX_TOKENS = 2_048
@@ -1220,7 +1219,7 @@ export function install(rt) {
     name: 'recall',
     description: 'Search your memory, the team memory, and in a group chat the group memory, or read one topic whole. It also finds entries saved after this conversation began. With no arguments, lists what is saved where.',
     parameters: {
-      query: { type: 'string', description: 'Words to look for, separated by spaces. An entry must have all of them; when none has, those with the most are shown' },
+      query: { type: 'string', description: 'Up to six distinct words, separated by spaces. Full matches first, otherwise ranked partial matches. Check original sources and unresolved conflicts before relying on a result.' },
       topic: { type: 'string', description: 'A topic to read whole, as listed with [[topic]]' },
       scope: { type: 'string', description: 'Omit for yours, the team\'s, and in a group chat the group\'s; "own", "group", "team", or a Bot\'s name (Main Bots; private Bots may read public Bots)' },
     },
@@ -1258,30 +1257,13 @@ export function install(rt) {
           ].join('\n')
         }).join('\n\n')
       }
-      // The cap is on the user's own words, each counted once, so a long phrase's
-      // pairs do not push its end or later words out. A run of Han characters has
-      // no spaces to split on: the word itself is a term, so an entry holding the
-      // whole phrase outranks one holding only its parts; its character pairs
-      // stand for the words inside it, and a Latin part of a mixed word is a
-      // term too.
-      const words = [...new Set(squash(query).split(' ').filter(Boolean))].slice(0, QUERY_TERMS_MAX)
-      const terms = [...new Set(words.flatMap((word) => {
-        if (!/[\u4e00-\u9fff]/.test(word)) return [word]
-        const parts = new Set(word.match(/[a-z0-9]+/g) ?? [])
-        for (const run of word.match(/[\u4e00-\u9fff]{2,}/g) ?? []) for (let at = 0; at + 1 < run.length; at += 1) parts.add(run.slice(at, at + 2))
-        return [word, ...parts]
-      }))]
-      const scored = loaded.flatMap(({ tag, files }) => allEntries(files).map((entry) => {
-        const hay = squash(`${entry.text} ${entry.file.topic ?? ''}`)
-        return { entry, tag, count: terms.filter(term => hay.includes(term)).length }
-      })).filter(hit => hit.count > 0)
-      const every = scored.filter(hit => hit.count === terms.length)
-      const hits = (every.length > 0 ? every : scored.sort((a, b) => b.count - a.count)).slice(0, RECALL_MAX)
+      const records = loaded.flatMap(({ tag, files }) => allEntries(files).map(entry => ({ entry, tag })))
+      const { full, hits } = rankMemory(records, query)
       const names = loaded.map(item => item.label)
       const labels = names.length > 2 ? `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}` : names.join(' and ')
       if (hits.length === 0) return `Nothing in ${labels} mentions "${query}". read_own_chat searches what was said.`
       return [
-        every.length > 0 ? `Entries with "${query}" in ${labels}:` : `No entry has all of "${query}"; entries with the most of these words:`,
+        full ? `Entries with "${query}" in ${labels}:` : `No entry has all of "${query}"; ranked partial matches (verify identifiers and versions):`,
         ...hits.map(({ entry, tag }) => `[${where(tag, entry.file)}] ${formatEntry(entry.text, entry.meta).slice(2)}`),
       ].join('\n')
     },

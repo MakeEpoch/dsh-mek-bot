@@ -9,6 +9,8 @@ import { isEnded } from './task-views.js'
 
 const label = (en, zh) => language().startsWith('zh') ? zh : en
 const states = {
+  pending: ['To do', '待办'], waiting: ['Waiting for prerequisites', '等待前置任务'], paused: ['Paused', '已暂停'],
+  final_review: ['Final review', '待总验收'],
   running: ['Working', '处理中'], queued: ['Queued', '等待执行'], needs_decision: ['Owner deciding', '负责人处理中'],
   waiting_secret: ['Waiting for a secure credential', '等待安全凭据'], waiting_decision: ['Waiting for the owner', '等待负责人决策'], review: ['Awaiting review', '待验收'],
   needs_report: ['Report required', '待补报告'], needs_user: ['Waiting for you', '等待用户决定'],
@@ -64,42 +66,284 @@ export function TaskAttention({ team, sessionId }) {
 }
 
 export const reviewLabel = action => ({
-  report: label('Add report', '补报告'), accept: label('Accept', '验收'), retry: label('Resolve blocker', '处理阻塞'), revise: label('Send back', '退回'), archive: label('Archive task', '归档任务'),
+  report: label('Add report', '补报告'), accept: label('Accept', '验收'), retry: label('Resolve blocker', '处理阻塞'), archive: label('Archive task', '归档任务'),
 }[action])
 
-export function TaskReviewForm({ action, initialSummary = '', initialEvidence = '', criteria = [], submit, close }) {
-  const [busy, setBusy] = useState(false)
+// Keep typed fields within the active team. Approval, confirmation and in-flight state never persist.
+const drafts = new WeakMap()
+export function taskDraft(team, ...scope) {
+  if (!team) return
+  const key = JSON.stringify(scope)
+  return {
+    read: () => drafts.get(team)?.get(key),
+    write(value) {
+      if (!drafts.has(team)) drafts.set(team, new Map())
+      const fields = drafts.get(team)
+      fields.delete(key)
+      fields.set(key, value)
+      if (fields.size > 32) fields.delete(fields.keys().next().value)
+    },
+    clear: () => drafts.get(team)?.delete(key),
+  }
+}
+
+export function CancelConfirmation({ task, busy, cancel, unfinished, back }) {
   const [error, setError] = useState('')
-  const save = async event => {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    setBusy(true); setError('')
+  const sending = useRef(false)
+  const confirm = async () => {
+    if (busy || sending.current) return
+    sending.current = true
+    setError('')
+    try { await cancel(); back() }
+    catch (failure) { setError(failure.message) }
+    finally { sending.current = false }
+  }
+  return <section className="mek-cancel-confirm" role="group" aria-label={label('Cancel entire task', '取消整个任务')}>
+    <strong>{label('Cancel “', '确定取消「')}{task.title ?? task.summary}{label('”?', '」？')}</strong>
+    <p>{unfinished === undefined ? label('This cancels the task and all unfinished assignments.', '将取消主任务及所有未结束的分派。')
+      : unfinished ? label(`This cancels the task and ${unfinished} unfinished subtasks.`, `将取消主任务及 ${unfinished} 个未结束的子任务。`)
+        : label('Only this task will be cancelled.', '仅取消当前任务。')}
+      {label(' Actions already taken cannot be undone.', '已经执行的操作无法撤回。')}</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="mek-todo-actions">
+      <button type="button" autoFocus disabled={busy} onClick={back}>{label('Keep task', '保留任务')}</button>
+      <button type="button" data-danger="" disabled={busy} onClick={confirm}>{label('Confirm cancellation', '确认取消任务')}</button>
+    </div>
+  </section>
+}
+
+export function CancelTask({ task, busy, cancel, unfinished }) {
+  const [confirming, setConfirming] = useState(false)
+  const more = useRef(null)
+  const back = () => {
+    if (busy) return
+    setConfirming(false)
+    more.current?.focus()
+  }
+  return <details className="mek-task-options" onToggle={event => { if (!event.currentTarget.open) back() }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (confirming) back()
+      else event.currentTarget.open = false
+    }}>
+    <summary ref={more}>{label('More actions', '更多操作')}</summary>
+    {!confirming ? <button type="button" disabled={busy} onClick={() => setConfirming(true)}>{label('Cancel entire task', '取消整个任务')}</button>
+      : <CancelConfirmation task={task} busy={busy} cancel={cancel} unfinished={unfinished} back={back} />}
+  </details>
+}
+
+const reviewChildren = (roster, id) => (roster.todos ?? []).filter(child => child.parentId === id).sort((a, b) => a.id.localeCompare(b.id))
+const todoVersion = task => [task.id, task.revision, task.workId, task.assignment?.resultAt, task.status]
+const todoRef = task => ({
+  id: task.id, revision: task.revision,
+  ...(task.workId && { workId: task.workId }), ...(task.assignment?.resultAt && { resultAt: task.assignment.resultAt }),
+})
+
+function ReviewResult({ item, title, ctx }) {
+  const report = item.report ?? item.acceptance
+  const summary = report?.summary ?? item.result
+  if (!summary && !report?.evidence && !report?.artifacts?.length) return null
+  return <section>
+    <strong>{title}</strong>
+    {summary && <p>{summary}</p>}
+    {report?.evidence && report.evidence !== summary && <p className="mek-review-evidence">{report.evidence}</p>}
+    {report?.artifacts?.length > 0 && <Artifacts values={report.artifacts} sessionId={report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId} ctx={ctx} />}
+  </section>
+}
+
+export function ReviewDialog({ team, task, isTodo, close, ctx }) {
+  const roster = team.hooks.useRoster(value => value)
+  const [children] = useState(() => isTodo ? reviewChildren(roster, task.id) : [])
+  const [detail, setDetail] = useState(() => isTodo || task.inboxFingerprint === undefined ? task : null)
+  const [loadError, setLoadError] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [revising, setRevising] = useState(false)
+  const sending = useRef(false)
+  const dialog = useRef(null)
+  const back = useRef(null)
+  const version = JSON.stringify(isTodo ? [todoVersion(task), children.map(todoVersion)] : [task.id, task.updatedAt])
+  const draft = taskDraft(team, 'review', isTodo, version)
+  const [fields, setFields] = useState(() => draft.read() ?? { target: '', feedback: '' })
+  const edit = patch => {
+    const next = { ...fields, ...patch }
+    setFields(next)
+    draft.write(next)
+    setError('')
+  }
+  React.useLayoutEffect(() => {
+    const node = dialog.current
+    node.showModal()
+    return () => node.close()
+  }, [])
+  useEffect(() => {
+    if (detail) return
+    const controller = new AbortController()
+    call('mek-task-detail', { taskId: task.id }, controller.signal).then(value => {
+      if (!controller.signal.aborted) setDetail(value)
+    }).catch(failure => { if (!controller.signal.aborted) setLoadError(failure.message) })
+    return () => controller.abort()
+  }, [task.id, detail])
+  const current = (isTodo ? roster.todos : roster.tasks)?.find(item => item.id === task.id)
+  const stale = !current || current.status !== 'review' || current.paused || (isTodo
+    ? version !== JSON.stringify([todoVersion(current), reviewChildren(roster, task.id).map(todoVersion)])
+    : current.updatedAt !== task.updatedAt || (detail && (detail.id !== task.id || detail.updatedAt !== task.updatedAt || detail.status !== 'review')))
+  const warning = roster.readOnly ? label('This task is read-only.', '当前任务只读。')
+    : stale ? label('Task changed. Reopen it to review the latest result.', '任务已更新，请重新打开验收。') : loadError
+  const work = (detail?.work ?? []).filter(item => ['review', 'completed'].includes(item.status))
+  const targets = isTodo ? (children.length ? children.filter(child => child.status === 'completed') : [task])
+    : work.filter(item => !item.parent && item.resultAt)
+  const selected = targets.length === 1 ? targets[0] : targets.find(item => item.id === fields.target)
+  const blocked = busy || !detail || !!warning
+  const leave = () => {
+    if (sending.current) return
+    if (!revising) return close()
+    setError('')
+    setRevising(false)
+    back.current?.focus()
+  }
+  const submit = async () => {
+    const feedback = fields.feedback.trim()
+    if (sending.current || blocked || (revising && (!selected || !feedback))) return
+    sending.current = true
+    setBusy(true)
+    setError('')
     try {
-      const payload = ['retry', 'revise'].includes(action) ? { feedback: data.get('feedback') } : action === 'archive' ? { summary: data.get('summary') } : {
-        summary: data.get('summary'), evidence: data.get('evidence'),
-        checks: criteria.map((criterion, i) => ({ criterion, evidence: data.get(`criterion-${i}`), passed: true })),
+      if (isTodo) {
+        if (revising) await call('mek-todo-revise', { ...todoRef(selected), feedback })
+        else await call('mek-todo-accept', {
+          ...todoRef(task), humanApproval: true,
+          ...(children.length && { childVersions: children.map(({ id, revision }) => ({ id, revision })) }),
+        })
+      } else {
+        await call('task-review', { taskId: task.id, updatedAt: task.updatedAt,
+          ...(revising ? { action: 'revise', feedback, workId: selected.id, resultAt: selected.resultAt }
+            : { action: 'accept', humanApproval: true }),
+        })
       }
-      await submit(payload)
+      draft.clear()
+      await team.refresh()
       close()
     } catch (failure) { setError(failure.message) }
-    finally { setBusy(false) }
+    finally { sending.current = false; setBusy(false) }
   }
-  return <form className="mek-task-review" onSubmit={save} aria-label={reviewLabel(action)}>
-    {action === 'archive' ? <label>{label('Reason for archiving', '归档原因')}<textarea name="summary" required rows={3} /></label> : ['retry', 'revise'].includes(action) ? <>
+  return <dialog className="mek-review-dialog" ref={dialog} aria-labelledby="mek-review-title"
+    onCancel={event => { event.preventDefault(); leave() }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      leave()
+    }}>
+    <header>
+      <div>
+        <small>{[task.projectTitle, revising ? label('Send back', '打回') : label('Review delivery', '验收交付')].filter(Boolean).join(' · ')}</small>
+        <h2 id="mek-review-title">{task.title ?? task.summary}</h2>
+      </div>
+      <button type="button" ref={back} aria-label={label('Close', '关闭')} disabled={busy} onClick={close}>×</button>
+    </header>
+    <div className="mek-review-body">
+      {!detail && !warning && <p role="status">{label('Loading delivery…', '正在加载交付…')}</p>}
+      {isTodo && !children.length && <ReviewResult item={task.assignment ?? task} title={roster.byId[task.worker]?.name ?? label('Delivery', '交付结果')} ctx={ctx} />}
+      {children.map(child => <ReviewResult key={child.id} item={child.assignment ?? child} title={child.title} ctx={ctx} />)}
+      {work.map(item => <ReviewResult key={item.id} item={item} title={item.name ?? label('Delivery', '交付结果')} ctx={ctx} />)}
+      {detail?.criteria?.length > 0 && <section>
+        <strong>{label('Acceptance criteria', '验收要求')}</strong>
+        <ol>{detail.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ol>
+      </section>}
+    </div>
+    <footer>
+      {revising && <>
+        {targets.length > 1 && <label>{label('Which result needs changes?', '打回哪一项？')}
+          <select name="target" value={fields.target} disabled={busy} onChange={event => edit({ target: event.target.value })}>
+            <option value="">{label('Choose a result', '请选择交付项')}</option>
+            {targets.map((item, index) => <option key={item.id} value={item.id}>{index + 1}. {isTodo ? item.title : [item.name, item.instruction ?? item.report?.summary].filter(Boolean).join(' · ')}</option>)}
+          </select>
+        </label>}
+        <label>{label('Reason for sending back', '打回原因')}
+          <textarea autoFocus required rows={3} name="feedback" value={fields.feedback} disabled={busy}
+            placeholder={label('What needs to change?', '请说明需要继续修改的内容')} onChange={event => edit({ feedback: event.target.value })} />
+        </label>
+      </>}
+      {!busy && (warning || error) && <p role="alert">{warning || error}</p>}
+      <div>
+        {revising ? <button type="button" disabled={busy} onClick={leave}>{label('Back', '返回')}</button>
+          : targets.length > 0 && <button type="button" disabled={blocked} onClick={() => { setError(''); setRevising(true) }}>{label('Send back', '打回')}</button>}
+        <button type="button" data-primary="" disabled={blocked || (revising && (!selected || !fields.feedback.trim()))} onClick={submit}>
+          {busy ? label('Submitting…', '提交中…') : revising ? label('Send back for revision', '打回并继续修改') : label('Approve', '通过')}
+        </button>
+      </div>
+    </footer>
+  </dialog>
+}
+
+export function TaskReviewForm({ action, initialSummary = '', initialEvidence = '', submit, close, draft, stale, pending }) {
+  const original = useRef(draft).current
+  const [fields, setFields] = useState(() => original?.read() ?? { summary: initialSummary, evidence: initialEvidence })
+  const [checked, setChecked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const sending = useRef(false)
+  const heading = useRef(null)
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+    heading.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
+  const feedback = action === 'retry'
+  const verify = action === 'report'
+  const ready = feedback ? fields.feedback?.trim() : fields.summary.trim() && (!verify || (fields.evidence.trim() && checked))
+  const input = (name, title, rows = 2) => <label key={name}>{title}
+    <textarea name={name} autoFocus={action === 'archive'} required rows={rows} value={fields[name] ?? ''} disabled={busy} onChange={event => {
+      const next = { ...fields, [name]: event.target.value }
+      setFields(next)
+      original?.write(next)
+      setChecked(false)
+    }} />
+  </label>
+  const save = async event => {
+    event.preventDefault()
+    if (!ready || pending || sending.current || stale) return
+    setBusy(true)
+    sending.current = true
+    setError('')
+    try {
+      await submit(feedback ? { feedback: fields.feedback.trim() } : {
+        summary: fields.summary.trim(), ...(verify && { evidence: fields.evidence.trim() }),
+      })
+      original?.clear()
+      close()
+    } catch (failure) { setError(failure.message) }
+    finally { sending.current = false; setBusy(false) }
+  }
+  return <form className="mek-task-review" onSubmit={save} aria-label={reviewLabel(action)} onKeyDown={event => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!sending.current) close()
+  }}>
+    {action !== 'archive' && <strong ref={heading} tabIndex={-1}>{reviewLabel(action)}</strong>}
+    {action === 'archive' ? input('summary', label('Reason for archiving', '归档原因'), 3) : feedback ? <>
       {action === 'retry' && <p>{label('Retry this assignment after the blocker has been addressed.', '解决阻塞后，只重试这一项。')}</p>}
-      <label>{action === 'revise' ? label('What should the assignee revise?', '需要执行人改什么？') : label('What changed and what still needs checking', '解阻情况和剩余验证')}<textarea name="feedback" required rows={3} /></label>
+      {input('feedback', label('What changed and what still needs checking', '解阻情况和剩余验证'), 3)}
     </> : <>
-      <label>{label('Outcome', '结果摘要')}<textarea name="summary" required rows={3} defaultValue={initialSummary} /></label>
-      <label>{label('Reviewed evidence', '已核对的证据')}<textarea name="evidence" required rows={2} defaultValue={initialEvidence} /></label>
-      {criteria.map((criterion, i) => <label key={i}>{criterion}<textarea name={`criterion-${i}`} required rows={2} /></label>)}
-      <label className="mek-task-review-check"><input type="checkbox" required />{label('I checked the outcome and evidence', '我已核对结果和证据')}</label>
+      {input('summary', label('Outcome', '结果摘要'))}
+      {input('evidence', label('Reviewed evidence', '已核对的证据'))}
+      <label className="mek-task-review-check"><input type="checkbox" required disabled={busy} checked={checked} onChange={event => setChecked(event.target.checked)} />{label('I checked the outcome and evidence', '我已核对结果和证据')}</label>
     </>}
-    {error && <p role="alert">{error}</p>}
-    <div className="mek-todo-actions"><button type="submit" disabled={busy}>{action === 'retry' ? label('Retry assignment', '重试此项') : reviewLabel(action)}</button><button type="button" disabled={busy} onClick={close}>{label('Back', '返回')}</button></div>
+    <div className="mek-review-footer">
+      {stale && <p role="alert">{label('The task changed. Go back and review the latest details.', '任务已更新，请返回详情核对最新内容。')}</p>}
+      {error && <p role="alert">{error}</p>}
+      <div className="mek-todo-actions">
+        <button type="button" disabled={busy} onClick={close}>{label('Back to details', '返回详情')}</button>
+        <button type="submit" data-primary="" disabled={busy || pending || stale || !ready}>{action === 'retry' ? label('Retry assignment', '重试此项') : reviewLabel(action)}</button>
+      </div>
+    </div>
   </form>
 }
 
-export function TaskCard({ task: entry, roster, team, ctx, compact = false, onChanged, initiallyOpen }) {
+export function TaskCard({ task: entry, roster, team, ctx, sheet, onChanged, initiallyOpen }) {
   const [busy, setBusy] = useState(false)
   const [review, setReview] = useState(null)
   const [expanded, setExpanded] = useState(initiallyOpen === true)
@@ -120,30 +364,38 @@ export function TaskCard({ task: entry, roster, team, ctx, compact = false, onCh
   }, [summary, expanded, id, inboxFingerprint, updatedAt, retry])
   const closed = isEnded(task)
   const openReview = (action, work) => setReview({ action, work, updatedAt: task.updatedAt })
-  const submit = async values => {
-    const { action, work, updatedAt } = review
+  const submit = async (values, { action, work, updatedAt } = review) => {
     await call('task-review', { ...values, action, taskId: task.id, updatedAt, workId: work?.id, resultAt: work?.resultAt })
     await team.refresh(); onChanged?.(task.id)
   }
   const cancel = async taskId => {
     setBusy(true)
     try { await call('task-cancel', { taskId }); await team.refresh(); onChanged?.(taskId) }
-    catch (error) { team.actions.reportError(error, 'task-cancel') }
     finally { setBusy(false) }
   }
-  return <details className="mek-task" open={initiallyOpen} data-task-state={task.status} onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary><span className={compact ? "mek-task-title" : undefined}>{compact ? task.title ?? task.summary : label('Team task', '团队任务')}</span><span>{taskStatus(task.status)}</span>{!compact && <span className="mek-task-preview">{task.title ?? task.summary}</span>}</summary>
+  const Container = sheet ? 'article' : 'details'
+  return <Container className="mek-task" {...(!sheet && { open: initiallyOpen, onToggle: event => setExpanded(event.currentTarget.open) })} data-task-state={task.status}>
+      {sheet ? sheet({ task, busy, cancel: () => cancel(task.id), loading: summary && task === entry, pending: !!review,
+        archive: async values => {
+          setBusy(true)
+          try { await submit(values, { action: 'archive', updatedAt: task.updatedAt }) }
+          finally { setBusy(false) }
+        },
+      }) : <summary><span>{label('Team task', '团队任务')}</span><span>{taskStatus(task.status)}</span><span className="mek-task-preview">{task.title ?? task.summary}</span></summary>}
       {summary && task === entry ? expanded && <div className="mek-task-body">
         {failure ? <p role="alert">{failure} <button type="button" onClick={() => retryLoad(value => value + 1)}>{label('Try again', '重试')}</button></p>
           : <p role="status">{label('Loading task details…', '正在加载任务详情…')}</p>}
       </div> : <div className="mek-task-body">
         {task.archiveReason && <p>{label('Reason for archiving: ', '归档原因：')}{task.archiveReason}</p>}
-        {(task.blockers ?? []).filter(item => item.kind !== 'criteria').map(item => <p key={`${item.kind}:${item.id}`} className="mek-task-blocker" data-kind={item.kind} role="status">{blockerLabel(item)}</p>)}
+        {(task.blockers ?? []).filter(item => item.kind !== 'criteria' &&
+          !(sheet && ((item.kind === 'unaccepted' && task.status === 'review') || (item.kind === 'missing_report' && task.status === 'needs_report')))).map(item => <p key={`${item.kind}:${item.id}`} className="mek-task-blocker" data-kind={item.kind} role="status">{blockerLabel(item)}</p>)}
         {task.status === 'needs_report' && <p role="status">{label('Use the returned result and evidence to add a report.', '根据已返回的结果和证据补报告。')}</p>}
         {task.status === 'review' && <p role="status">{label('The results are ready for the owner to review and accept. The task is not still executing.', '结果已返回，等待负责人检查证据并验收。')}</p>}
         {(task.work ?? []).filter(item => item.status !== 'superseded').map(item => <div key={item.id} className="mek-task-step">
           <strong>{item.name}</strong><span>{taskStatus(item.status)}</span>
           {item.status === 'abandoned' && item.result && <p>{item.result}</p>}
+          {item.repeatedOutcome && <p role="status">{label('Consecutive attempts have not added evidence. Check the result before retrying.', '连续返工未增加证据，请先核对已有结果。')}</p>}
+          {item.repeatedOutcome && item.status === 'review' && !closed && !review && !roster.readOnly && <button type="button" onClick={() => openReview('retry', item)}>{label('Change approach', '更换方案')}</button>}
           {item.lateResultAt && <p><strong>{label('Late result', '迟到结果')}</strong><br />{item.lateResult}</p>}
           {item.report && (item.status !== 'abandoned' || item.lateResultAt) && <p>{item.report.summary}<br />{item.report.evidence}</p>}
           {item.status !== 'abandoned' && !item.report && item.result && <p>{item.result}</p>}
@@ -152,15 +404,24 @@ export function TaskCard({ task: entry, roster, team, ctx, compact = false, onCh
           {!roster.readOnly && !closed && !review && ['blocked', 'failed'].includes(item.status) && !task.work?.some(parent => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && <button type="button" onClick={() => openReview('retry', item)}>{reviewLabel('retry')}</button>}
         </div>)}
         {(task.decisions ?? []).filter(item => item.status === 'open').map(item => <p key={item.id}>{label('Question being handled by the owner: ', '负责人正在处理的问题：')}{item.question}</p>)}
+        {sheet && task.workDir && <details className="mek-task-execution">
+          <summary>{label('Execution details', '执行信息')}</summary>
+          <p>{label('Current working directory', '当前工作目录')} · {task.workDir}</p>
+        </details>}
         {task.deliveries?.some(item => item.status === 'uncertain') && <p role="status">{label('A delivery is being reconciled. The task has not been repeated.', '消息送达情况待核对，未重复执行任务。')}</p>}
-        {review && !closed && <TaskReviewForm key={`${review.action}:${review.work?.id ?? task.id}`} action={review.action} initialSummary={review.action === 'report' ? review.work.report?.summary ?? review.work.result : ''} initialEvidence={review.action === 'report' ? review.work.report?.evidence : ''} criteria={review.action === 'accept' ? task.criteria : undefined} submit={submit} close={() => setReview(null)} />}
+        {review && !closed && !roster.readOnly && <TaskReviewForm action={review.action}
+          draft={taskDraft(team, 'legacy', task.id, review.updatedAt, review.action, review.work?.id, review.work?.resultAt)}
+          stale={task.updatedAt !== review.updatedAt} pending={busy}
+          initialSummary={review.action === 'report' ? review.work.report?.summary ?? review.work.result : ''}
+          initialEvidence={review.action === 'report' ? review.work.report?.evidence : ''}
+          submit={submit} close={() => setReview(null)} />}
         {!roster.readOnly && !closed && !review && <div className="mek-todo-actions">
-          {task.status === 'review' && <button type="button" onClick={() => openReview('accept')}>{reviewLabel('accept')}</button>}
-          {task.canArchive && <button type="button" disabled={busy} onClick={() => openReview('archive')}>{reviewLabel('archive')}</button>}
-          <button type="button" disabled={busy} onClick={() => cancel(task.id)}>{label('Cancel task', '取消任务')}</button>
+          {task.status === 'review' && <button type="button" data-primary="" disabled={busy} aria-haspopup="dialog" onClick={() => team.actions.openReview(task, false)}>{reviewLabel('accept')}</button>}
+          {!sheet && task.canArchive && <button type="button" disabled={busy} onClick={() => openReview('archive')}>{reviewLabel('archive')}</button>}
+          {!sheet && <CancelTask key={task.updatedAt} task={task} busy={busy} cancel={() => cancel(task.id)} />}
         </div>}
       </div>}
-    </details>
+    </Container>
 }
 
 export function TaskProgress({ team, sessionId, ctx, all = false }) {

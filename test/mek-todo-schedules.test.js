@@ -410,3 +410,16 @@ test('persisted pending receipts with invalid timestamps cannot bypass validatio
   assert.equal(h.agent('ga').calls.length, 0)
   assert.equal(h.rt.state.mekTodoSchedules.instances['old-invalid'].status, 'blocked')
 })
+
+test('empty time zones are normalized before scheduling and saved clocks show their actual zone', async t => {
+  const { ruleTime, occurrence } = await import('../src/client/mek/schedule-time.js')
+  const schedule = scheduleService()
+  const h = await todoHost(t, { scheduled: true, services: { schedule } })
+  const when = { kind: 'weekly', weekdays: [1, 3], time: '09:00', timeZone: '' }
+  const rule = await createRule(h, 'reminder', { when })
+  assert.equal(rule.when.timeZone, 'Asia/Shanghai')
+  assert.equal(schedule.entries[0].weekly.time_zone, rule.when.timeZone)
+  assert.match(ruleTime(rule.when, 'zh-CN'), /周一、周三 09:00 Asia\/Shanghai/)
+  assert.match(ruleTime(when, 'zh-CN'), /09:00 UTC/)
+  assert.match(occurrence('2026-12-14T09:00Z', '', 'zh-CN', 'Asia/Shanghai'), /09:00 UTC.+17:00 Asia\/Shanghai/)
+})

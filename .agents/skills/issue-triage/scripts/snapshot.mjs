@@ -9,7 +9,8 @@ import { join, resolve } from 'node:path'
 const args = process.argv.slice(2)
 const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback)
 const out = resolve(option('--out', join(tmpdir(), 'issue-triage')))
-const repo = option('--repo', 'Fei2411/DS-Bot')
+const project = 'MakeEpoch/dsh-mek-bot'
+const repo = option('--repo', project)
 
 const run = (cmd, cmdArgs) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', maxBuffer: 1 << 28 })
 const gh = cmdArgs => JSON.parse(run('gh', [...cmdArgs, '--repo', repo]))
@@ -31,11 +32,16 @@ const days = iso => Math.floor((Date.now() - new Date(iso).getTime()) / DAY)
 const pullRefs = new Map()
 for (const pull of pulls) for (const n of refsIn(`${pull.title}\n${pull.body}`)) pullRefs.set(n, [...(pullRefs.get(n) ?? []), pull.number])
 
-// Commits on dev and main that name an issue: the cheapest evidence that it is fixed.
+// Local references are leads, and only apply to this fork.
 const commitRefs = new Map()
-for (const branch of ['origin/dev', 'origin/main']) {
+if (repo === project) {
+  const branch = 'origin/main'
   let log = ''
-  try { log = run('git', ['log', branch, '-n', '3000', '--format=%h%x1f%s%x1f%b%x1e']) } catch { continue }
+  try {
+    log = run('git', ['log', branch, '-n', '3000', '--format=%h%x1f%s%x1f%b%x1e'])
+  } catch {
+    console.warn('Local origin/main unavailable, skipping commit references')
+  }
   for (const entry of log.split('\x1e')) {
     const [hash, subject = '', body = ''] = entry.trim().split('\x1f')
     if (!hash) continue
@@ -77,7 +83,7 @@ for (const row of rows) {
   if (body) lines.push(`B: ${body}`)
   const others = row.comments.filter(comment => comment.author.login !== row.author).slice(-2).map(comment => `@${comment.author.login}: ${flat(comment.body).slice(0, 160)}`)
   if (others.length) lines.push(`C: ${others.join(' || ')}`)
-  if (row.commits.length) lines.push(`FIX: ${row.commits.join(' ;; ')}`)
+  if (row.commits.length) lines.push(`REF: ${row.commits.join(' ;; ')}`)
   if (row.pulls.length) lines.push(`PR: ${row.pulls.map(n => `#${n}`).join(' ')}`)
   lines.push('')
 }

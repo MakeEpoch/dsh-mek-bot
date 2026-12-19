@@ -266,7 +266,10 @@ export function install(rt) {
         if (!rt.roomOf(body.target) && rt.mekHasNativeTimeline?.()) refuse('Create new personal schedules in DSH Automation.')
         const title = safeText(rt, body.title, 'Schedule title', 120), instruction = safeText(rt, body.instruction ?? title, 'Scheduled instructions')
         if (!['reminder', 'todo', 'execute'].includes(body.action)) refuse('Choose reminder, todo or execute.')
-        const rule = { id: randomUUID(), revision: 1, requestId, target: body.target, title, instruction, action: body.action, when: { ...body.when, timeZone: body.when?.timeZone ?? 'Asia/Shanghai' }, enabled: true, state: 'creating', acceptAfter: Date.now() }
+        const zone = body.when?.timeZone
+        if (zone != null && typeof zone !== 'string') refuse('Provide a time zone name.')
+        const when = { ...body.when, timeZone: zone?.trim() || 'Asia/Shanghai' }
+        const rule = { id: randomUUID(), revision: 1, requestId, target: body.target, title, instruction, action: body.action, when, enabled: true, state: 'creating', acceptAfter: Date.now() }
         if (!coordinator(rule) || !allowed(rule, actor)) refuse('Choose a conversation you coordinate.')
         const selector = selectorOf(rule.when)
         data().rules[rule.id] = rule; await save()

@@ -7,6 +7,44 @@ import { install as installPolicy } from '../src/host/mek-policy.js'
 
 const acceptance = { summary: 'Reviewed result', evidence: 'Verified the returned report.' }
 
+test('an unbound conversation asks for a project, and an explicit project stays with that card', async t => {
+  const h = await todoHost(t)
+  const legacy = await h.create({ target: 'r', title: 'Already saved' }, 'a')
+  const projects = new Map([
+    ['team', { id: 'team', title: 'DS Bot', path: '/team', sessionIds: ['r'] }],
+    ['post', { id: 'post', title: 'post-faro', path: '/post', sessionIds: ['other'] }],
+  ])
+  h.rt.state.workspaceId = 'team'
+  h.ctx.workspaceRegistry.list = () => [...projects.values()]
+  h.ctx.workspaceRegistry.get = id => projects.get(id)
+  h.ctx.workspaceRegistry.resolveByPath = async path => [...projects.values()].find(item => item.path === path)
+  const choices = () => h.rt.mekTodoAction('mek-todo-projects', { target: 'r' })
+  assert.deepEqual(await choices(), { bound: undefined, projects: [{ id: 'team', title: 'DS Bot' }, { id: 'post', title: 'post-faro' }] })
+  await assert.rejects(h.create({ target: 'r', title: 'Needs a choice' }, 'a'), /not bound to a project/)
+  await assert.rejects(h.create({ target: 'r', title: 'Guessed', projectId: 'missing' }, 'a'), /registered project/)
+  const chosen = await h.create({ target: 'r', title: 'On post-faro', projectId: 'post' }, 'a')
+  assert.equal(chosen.projectId, 'post')
+  assert.equal(chosen.roomId, 'r')
+  const ownerView = () => h.rt.mekTodosView({ locations: true }).find(row => row.id === chosen.id)
+  assert.equal(ownerView().projectTitle, 'post-faro')
+  assert.equal(ownerView().workDir, '/team')
+  assert.equal(h.get(chosen.id).workDir, undefined)
+  assert.equal(h.get(chosen.id).projectTitle, undefined)
+  const kept = await h.action('plan', legacy, { title: 'Renamed legacy' }, 'a')
+  assert.equal(kept.projectId, undefined)
+  assert.equal(kept.title, 'Renamed legacy')
+  const child = await h.create({ parentId: legacy.id, title: 'Child of the old card' }, 'a')
+  assert.equal(child.projectId, undefined)
+  h.rt.state.rooms.r.workDir = '/post'
+  assert.equal((await choices()).bound, 'post')
+  const bound = await h.create({ target: 'r', title: 'Uses the folder binding' }, 'a')
+  assert.equal(bound.projectId, 'post')
+  delete h.rt.state.rooms.r.workDir
+  projects.get('post').sessionIds = ['r']
+  const bySession = await h.create({ target: 'r', title: 'Session is in the business project' }, 'a')
+  assert.equal(bySession.projectId, 'post')
+})
+
 test('idle task and to-do recovery leave the persisted team revision alone', async t => {
   const h = await todoHost(t)
   await h.create({ target: 'r', title: 'Waiting for a start' }, 'a')
@@ -296,4 +334,50 @@ test('a result arriving immediately after handover reaches the new group Session
   assert.ok(h.agent('gc').calls.some(message => message.source.replyTo === h.get(root.id).workId))
   assert.ok(!h.agent('ga').calls.some(message => message.source.replyTo === h.get(root.id).workId))
   assert.equal(h.rt.mekTaskRoot(h.get(root.id).executionId).owner, 'c')
+})
+
+test('manually held additions survive automatic dispatch, parent start, resume and recovery', async t => {
+  const h = await todoHost(t)
+  const root = await h.create({ target: 'r', title: 'Parent' })
+  await h.rt.mekBoardAction('mek-board-settings', { target: 'r', parallel: 2 })
+  const first = await h.create({ parentId: root.id, worker: 'b', title: 'Wait for parent', boardCard: true })
+  await h.settle()
+  assert.equal(h.get(first.id).workId, undefined)
+  await h.action('start', root)
+  await h.settle()
+  assert.ok(h.get(first.id).workId)
+  const added = JSON.parse(await h.tool('ga', 'plan_todo', {
+    parent_id: root.id, worker: 'c', title: 'Record only', request_id: 'later', board_card: true, auto_hold: true,
+  }))
+  await h.action('pause', root)
+  await h.action('resume', root)
+  await h.rt.mekRecoverTasks()
+  await h.settle()
+  assert.equal(h.get(added.id).queueReason, 'manual')
+  assert.equal(h.agent('gc').calls.length, 0)
+  await h.action('start', added)
+  await h.settle()
+  assert.equal(h.agent('gc').calls.length, 1)
+})
+
+test('a cancelled child requires an explicit decision, restore never starts work', async t => {
+  const h = await todoHost(t)
+  const main = await h.create({ target: 'r', title: 'Main' })
+  const item = await h.create({ parentId: main.id, title: 'Work', worker: 'b' })
+  await h.action('cancel', item)
+  await h.action('start', main)
+  assert.equal(h.get(main.id).status, 'blocked')
+  assert.equal(h.get(main.id).cancelledChildren, 1)
+  assert.equal(h.get(item.id).canRestore, true)
+  await assert.rejects(h.action('restore', item, {}, 'a'), /Only the owner/)
+  await h.action('restore', item)
+  await h.settle()
+  assert.equal(h.get(item.id).status, 'pending')
+  assert.equal(h.agent('gb').calls.length, 0)
+  await h.action('start', item)
+  await h.settle()
+  await h.finish(item)
+  await h.action('cancel', item)
+  await assert.rejects(h.action('restore', item), /unstarted/)
+  assert.equal(h.agent('gb').calls.length, 1)
 })

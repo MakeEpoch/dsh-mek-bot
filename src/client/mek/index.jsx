@@ -20,8 +20,8 @@ export function apply(ctx) {
     return () => projectBoard.set(null)
   })
   ctx.provide?.('mekBotUi', {
-    openTasks(targetId, taskId) {
-      requests.set({ targetId, taskId })
+    openTasks(targetId, taskId, review = false) {
+      requests.set({ targetId, taskId, review })
       ctx.layout.selectPanel(PANEL)
     },
   })

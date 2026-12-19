@@ -53,4 +53,16 @@ export function conversationTasks(roster, sessionId, inputs = indexTaskInputs(ro
     tasks: [...active.map(task => entry('todo', task, 'tasks')), ...legacy.map(task => entry('legacy', task, 'tasks'))].sort(sort) }
 }
 
+// A member may see a group assignment in their work list. Only its source
+// conversation may display the full task, including when opened from history.
+export function sourceTask(view, taskId, group) {
+  return [...view.tasks, ...view.plans].find(entry => {
+    if (entry.record.id !== taskId && !entry.related.some(task => task.id === taskId)) return false
+    const task = entry.record
+    if (entry.kind === 'todo') return group ? task.roomId === view.target : !task.roomId && task.botId === view.target
+    if (entry.kind !== 'legacy') return false
+    return group || (!entry.originGroup && !task.roomIds?.length && !task.work?.some(work => work.room || work.fromRoom))
+  })
+}
+
 export { taskFingerprint } from '../../shared/task-fingerprint.js'

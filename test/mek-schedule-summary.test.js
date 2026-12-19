@@ -18,7 +18,9 @@ const { scheduleSummary, ScheduleCard } = module.exports
 test('RRULE summaries do not mislabel arbitrary recurrence or timezone as daily Beijing time', () => {
   const summary = scheduleSummary({ action: 'todo', when: { kind: 'rrule', rrule: 'DTSTART;TZID=America/New_York:20300101T090000\nRRULE:FREQ=MONTHLY' } })
   assert.equal(summary, 'Custom recurrence · Create a to-do')
-  assert.equal(scheduleSummary({ action: 'reminder', when: { kind: 'daily', time: '09:00' } }), 'Daily 09:00 · Remind · Beijing time')
+  assert.equal(scheduleSummary({ action: 'reminder', when: { kind: 'every', minutes: 15 } }), 'Every 15 min · Remind')
+  assert.equal(scheduleSummary({ action: 'reminder', when: { kind: 'daily', time: '09:00' } }), 'Daily 09:00 Asia/Shanghai · Remind')
+  assert.equal(scheduleSummary({ action: 'reminder', when: { kind: 'weekly', time: '09:00', weekdays: [5, 1], timeZone: 'America/New_York' } }), 'Mon, Fri 09:00 America/New_York · Remind')
 })
 
 test('a deleted rule displays cancellation and has no resume control', () => {

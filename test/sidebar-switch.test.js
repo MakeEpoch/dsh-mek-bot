@@ -548,3 +548,95 @@ test('after a snap the spring stops and the drag follows the cursor', async () =
     assert.equal(column.style.width, '330px')
   })
 })
+
+function expandNode(node) {
+  if (Array.isArray(node)) return node.map(expandNode)
+  if (!node || typeof node !== 'object') return node
+  if (typeof node.type === 'function') return expandNode(node.type(node.props))
+  return { ...node, props: { ...node.props, children: expandNode(node.props.children) } }
+}
+
+function nodesOf(node, match, found = []) {
+  if (Array.isArray(node)) { node.forEach(item => nodesOf(item, match, found)); return found }
+  if (!node || typeof node !== 'object') return found
+  if (match(node)) found.push(node)
+  nodesOf(node.props?.children, match, found)
+  return found
+}
+
+function headerRows({ work, status }) {
+  const writer = { id: 'writer', name: 'Writer', createdAt: 1 }
+  const reader = { id: 'reader', name: 'Reader', createdAt: 2 }
+  const alpha = { id: 'alpha', name: 'Alpha', members: ['writer', 'reader'], createdAt: 3 }
+  const beta = { id: 'beta', name: 'Beta', members: ['reader'], createdAt: 4 }
+  const roster = {
+    bots: [writer, reader], rooms: [alpha, beta], agents: [],
+    byId: { writer, reader }, roomsById: { alpha, beta }, ready: true, exchangeTurns: {},
+  }
+  const rows = []
+  const walk = (node) => {
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (!node || typeof node !== 'object') return
+    if (['BotRow', 'RoomRow'].includes(node.type?.name)) rows.push(node)
+    walk(node.props?.children)
+  }
+  walk(TeamSidebar({
+    wide: true, navigation: true,
+    actions: Object.fromEntries(['openSession', 'openMenu', 'clearUnread', 'openPalette', 'openNewChat'].map(name => [name, () => {}])),
+    useRoster: pick => pick(roster), useUi: pick => pick({ unread: {} }), useRegistry: pick => pick({}),
+    useSessions: pick => pick({ ids: [], byId: {} }), useUpdate: () => ({}),
+    useSessionStatus: pick => pick(status), useSessionRetainInfo: () => null,
+    useActivity: pick => pick({ writer: 'working', reader: 'working' }), useWork: pick => pick(work),
+  }))
+  return Object.fromEntries(rows.map(row => {
+    const rendered = expandNode(row.type(row.props))
+    return [row.props.bot?.id ?? row.props.room?.id, rendered]
+  }))
+}
+
+test('header tabs shake only the icon of a bot or group that is actually executing', () => {
+  viewport.innerWidth = 1280
+  const live = headerRows({
+    status: new Map([['reader', { running: true, completionUnread: true }]]),
+    work: {
+      bots: { reader: { resourceWait: { holder: 'other', directory: '/tmp' } } },
+      rooms: {
+        alpha: [{ botId: 'writer', tool: 'bash' }],
+        beta: [{ botId: 'reader', tool: 'bash', resourceWait: { holder: 'other' } }],
+      },
+      approvals: [], waiting: {},
+    },
+  })
+  const peeking = (row) => nodesOf(row, node => node.props?.className === 'mek-nav-peek')
+  assert.equal(peeking(live.writer).length, 1)
+  assert.equal(peeking(live.alpha).length, 1)
+  assert.equal(peeking(live.reader).length, 0)
+  assert.equal(peeking(live.beta).length, 0)
+  assert.match(live.writer.props['aria-label'], /Executing/)
+  assert.match(live.alpha.props['aria-label'], /Executing/)
+  assert.doesNotMatch(live.reader.props['aria-label'], /Executing|Working/)
+  assert.doesNotMatch(live.beta.props['aria-label'], /Executing|Working/)
+  assert.match(live.reader.props['aria-label'], /Unread activity/)
+  assert.equal(live.writer.props.className, 'bt-row')
+  assert.equal(typeof live.writer.props.onClick, 'function')
+  assert.equal(nodesOf(live.writer, node => node.props?.className === 'bt-row-title').length, 1)
+  assert.equal(nodesOf(peeking(live.writer)[0], node => node.props?.className === 'bt-row-title').length, 0)
+  assert.equal(nodesOf(live.writer, node => node.props?.['data-state'] === 'working').length, 0)
+  assert.equal(peeking(live.alpha)[0].props.title, 'Executing')
+  const cluster = nodesOf(peeking(live.alpha)[0], node => node.props?.className === 'bt-cluster')
+  assert.equal(cluster.length, 1)
+
+  const held = headerRows({
+    status: new Map([['writer', { running: true }]]),
+    work: {
+      bots: {},
+      rooms: { alpha: [{ botId: 'writer', tool: 'bash' }], beta: [] },
+      approvals: [{ botId: 'writer' }, { botId: 'writer', roomId: 'alpha' }],
+      waiting: {},
+    },
+  })
+  assert.equal(peeking(held.writer).length, 0)
+  assert.equal(peeking(held.alpha).length, 0)
+  assert.match(held.writer.props['aria-label'], /Waiting for your approval/)
+  assert.doesNotMatch(held.writer.props['aria-label'], /Executing/)
+})

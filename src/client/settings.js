@@ -254,7 +254,25 @@ function GroupsPage({ roster, actions, run }) {
 export function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview, leaving = false }) {
   const [error, setError] = useState('')
   const close = useCallback(() => actions.closeSettings(), [])
-  useEscape(close)
+  // The scene can be narrower than the browser when DSH has other panes open.
+  const layer = useRef(null)
+  const backButton = useRef(null)
+  const [compact, setCompact] = useState(() => window.innerWidth <= 640)
+  const [showPages, setShowPages] = useState(() => compact && page === 'general' && !id)
+  useEffect(() => {
+    const node = layer.current
+    if (!node) return
+    const measure = () => {
+      if (!node.clientWidth) return
+      const narrow = node.clientWidth <= 640
+      setCompact(narrow)
+      if (!narrow) setShowPages(false)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const run = promise => Promise.resolve(promise)
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
@@ -267,6 +285,21 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverv
   const label = t(pages.find(([key]) => key === shown)[1])
   const back = bot ? t('Back to Bots') : room ? t('Back to group chats') : usageFocus ? t('All usage') : null
   const nav = useGlide(shown, { axis: 'y' })
+  const atIndex = compact && showPages
+  const goBack = () => {
+    if (back) actions.openSettings(shown)
+    else setShowPages(true)
+  }
+  useEscape(() => compact && !atIndex ? goBack() : close())
+  useEffect(() => {
+    if (!compact || leaving) return
+    const focus = atIndex ? nav.box.current?.querySelector('[aria-current="page"]') : backButton.current
+    focus?.focus()
+  }, [atIndex, compact, shown, back, leaving])
+  const select = key => {
+    setShowPages(false)
+    actions.openSettings(key)
+  }
   // A page enters from the right when it is one level in, from the left when it comes
   // back out, and from below beside it. Usage keeps its own entrance and its data
   // across its own levels, so they share one page.
@@ -282,21 +315,22 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverv
   const [usageOpened, setUsageOpened] = useState(shown === 'usage')
   if (shown === 'usage' && !usageOpened) setUsageOpened(true)
   const errorLine = error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null
-  return h('div', { className: 'bt-settings-layer', 'data-leaving': leaving || undefined },
+  return h('div', { ref: layer, className: 'bt-settings-layer', 'data-leaving': leaving || undefined, 'data-compact': compact || undefined },
     h('div', { className: 'bt-scrim', onMouseDown: close }),
-    h('div', { className: 'bt-settings', role: 'dialog', 'aria-modal': true, 'aria-label': t('DS Bot settings') },
+    h('div', { className: 'bt-settings', role: 'dialog', 'aria-modal': true, 'aria-label': t('DS Bot settings'), 'data-index': atIndex || undefined },
+      compact ? h('h2', { className: 'bt-settings-index-title' }, t('Bot settings')) : null,
       h('nav', { ref: nav.box, className: 'bt-settings-nav', 'aria-label': t('Settings pages') },
         h('span', { ref: nav.thumb, className: 'bt-thumb', 'aria-hidden': true }),
         pages.map(([key, text]) => h('button', {
-          key, type: 'button', className: 'bt-settings-item', 'aria-current': shown === key ? 'page' : undefined, onClick: () => actions.openSettings(key),
-        }, h(PAGE_ICONS[key]), t(text))),
+          key, type: 'button', className: 'bt-settings-item', 'aria-current': shown === key ? 'page' : undefined, onClick: () => select(key),
+        }, h(PAGE_ICONS[key]), t(text), compact ? h(ChevronRightIcon) : null)),
         actions.openHarnessSettings ? h('button', {
           type: 'button', className: 'bt-settings-item bt-settings-shell', title: t('Models, providers, and the rest of DeepSeek Harness'),
           onClick: () => { close(); actions.openHarnessSettings() },
         }, h(SlidersIcon), t('Harness settings')) : null),
       h('div', { className: 'bt-settings-main' },
         h('div', { className: 'bt-settings-head' },
-          back ? h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': back, title: back, onClick: () => actions.openSettings(shown) }, h(ChevronLeftIcon)) : null,
+          back || compact ? h('button', { ref: backButton, type: 'button', className: 'bt-icon-btn', 'aria-label': back ?? t('Settings pages'), title: back ?? t('Settings pages'), onClick: goBack }, h(ChevronLeftIcon)) : null,
           h('h2', { key: bot?.id ?? room?.id ?? shown }, bot?.name ?? room?.name ?? label)),
         shown === 'usage' ? null : h('div', { key: pageKey, className: `bt-settings-scroll bt-settings-page${shown === 'team' ? ' bt-settings-team' : ''}`, 'data-move': last.current.move },
           errorLine,

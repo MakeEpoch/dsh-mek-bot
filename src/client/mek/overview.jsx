@@ -7,6 +7,44 @@ import { BrowserWorkspace } from './browser.jsx'
 const array = text => text.split('\n').map(value => value.trim()).filter(Boolean)
 function BotSelect({ roster, value, onChange, label = copy('Bot', 'Bot'), blank = false }) { return <label>{label}<select value={value ?? ''} onChange={event => onChange(event.target.value || null)}>{blank && <option value="">{copy('None', '无')}</option>}{roster.bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</select></label> }
 function Check({ children, checked, onChange, disabled }) { return <label className="mek-check"><input type="checkbox" checked={Boolean(checked)} disabled={disabled} onChange={event => onChange(event.target.checked)} />{children}</label> }
+function Outcomes({ advisor }) {
+  if (!advisor) return <p>{copy('No outcome data available.', '暂无成效数据。')}</p>
+  const { members, usage, delivery } = advisor
+  const tokens = usage.knownTokens.toLocaleString()
+  return <>
+    <h2>{copy('Delivery outcomes', '交付成效')}</h2>
+    <p>{copy('First pass counts accepted assignments without revisions. Rework includes open assignments. Counts can overlap.', '首轮通过只统计未经返工就已验收的执行任务。返工包含尚未结束的任务，与其他列可能重叠。')}</p>
+    <div className="mek-outcomes">
+      <table>
+        <thead><tr>
+          <th scope="col">{copy('Member', '成员')}</th>
+          <th scope="col">{copy('Accepted', '已验收')}</th>
+          <th scope="col">{copy('First pass', '首轮通过')}</th>
+          <th scope="col">{copy('Reworked', '返工')}</th>
+          <th scope="col">{copy('Active', '活跃')}</th>
+          <th scope="col">{copy('Blocked', '受阻')}</th>
+        </tr></thead>
+        <tbody>{members.map(member => <tr key={member.id}>
+          <th scope="row">{member.name}</th>
+          <td>{member.completed}</td><td>{member.firstPass}</td><td>{member.revised}</td>
+          <td>{member.active}</td><td>{member.blocked}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {members.filter(item => item.held || item.stale).map(item => <p key={item.id}>{item.name} · {copy('Resources held', '占用资源')} {item.held} · {copy('Stale leases', '过期占用')} {item.stale}</p>)}
+    {delivery?.accepted > 0 && <>
+      <h3>{copy('Accepted tasks', '已验收主任务')} · {delivery.accepted}</h3>
+      {delivery.timed > 0 && <p>{copy('Median time to acceptance, including waits', '从创建到验收的中位耗时，含等待')} · {Math.ceil(delivery.medianMs / 60000).toLocaleString()} {copy('min', '分钟')} · {delivery.timed} {copy('tasks', '项')}</p>}
+      {delivery.metered > 0 && <p>{copy('Mean tokens per fully metered accepted task', '计量完整的已验收任务平均用量')} · {delivery.meanTokens.toLocaleString()} tokens · {delivery.metered} {copy('tasks', '项')}</p>}
+    </>}
+    <h3>{copy('Usage by root task', '主任务用量')}</h3>
+    {usage.tasks ? <>
+      <strong>{usage.calls ? (usage.unknown ? copy('Known subtotal', '已知小计') : copy('Total', '合计')) + ' ' + tokens + ' tokens' : copy('Usage unknown', '用量未知')}</strong>
+      <p>{copy('Fully metered', '计量完整')} {usage.measured} / {usage.tasks} · {copy('Incomplete or missing', '不完整或未知')} {usage.unknown}</p>
+      <p>{copy('Each root task is counted once across all members. Missing usage is excluded.', '多人协作时每个主任务只统计一次，缺失的用量不计入小计。')}</p>
+    </> : <p>{copy('No root tasks yet.', '还没有主任务。')}</p>}
+  </>
+}
 function TeamActivity({ roster, mutate }) {
   const view = roster.mekTeam ?? {}
   const config = view.config ?? {}
@@ -27,6 +65,28 @@ function TeamActivity({ roster, mutate }) {
     {(view.events?.length ?? 0) >= 100 && <button disabled={loading} onClick={() => void more()}>{copy('Load earlier activity', '加载更早近况')}</button>}{failure && <p role="alert">{failure}</p>}
   </>
 }
+// The policy feed holds the meters, while task titles and assignments live in
+// the ledger and the plan. Historical rows can outlive the loaded ledger page.
+export function policyRows(roster) {
+  const ledger = new Map((roster.tasks ?? []).map(task => [task.id, task]))
+  const plans = new Map((roster.todos ?? []).filter(todo => todo.executionId).map(todo => [todo.executionId, todo]))
+  return (roster.mekTeam?.policies?.tasks ?? []).map(policy => {
+    const task = ledger.get(policy.taskId)
+    const plan = plans.get(policy.taskId)
+    const title = [plan?.title, task?.title, task?.goal, task?.summary].find(value => typeof value === 'string' && value.trim() && value.trim() !== policy.taskId)
+    const person = roster.byId[plan?.worker ?? task?.owner ?? policy.owner]
+    return {
+      ...policy, title: title?.trim() || copy('Earlier task', '历史任务'),
+      project: plan?.projectTitle, person: person?.name, status: plan?.status ?? task?.status,
+    }
+  })
+}
+export function policyUsage(task) {
+  const { calls, total } = task.usage ?? {}
+  if (!Number.isSafeInteger(calls) || calls < 1 || !Number.isFinite(total) || total < 0 || (!total && task.usageComplete !== true)) return copy('Usage unknown', '用量未知')
+  const label = task.usageComplete === true ? copy('Total', '合计') : copy('Known subtotal', '已知小计')
+  return label + ' ' + total.toLocaleString() + ' tokens'
+}
 function Policies({ roster, mutate }) {
   const policies = roster.mekTeam?.policies ?? {}
   const [botId, setBotId] = useState(roster.bots[0]?.id ?? '')
@@ -43,9 +103,10 @@ function Policies({ roster, mutate }) {
       <details><summary>{copy('Restricted tools', '禁用工具')}</summary><label>{copy('Exact tool names, one per line', '每行一个完整工具名')}<textarea value={denied} onChange={event => setDenied(event.target.value)} rows={3} /></label></details>
       <button disabled={!botId} type="submit">{copy('Save behavior', '保存行为')}</button>
     </form>
-    <h3>{copy('Task limits and resource use', '任务限额与资源占用')}</h3>
-    {(policies.tasks ?? []).map(task => <TaskLimits key={task.taskId} task={{ ...task, title: roster.tasks?.find(item => item.id === task.taskId)?.summary }} mutate={mutate} />)}
+    <h3>{copy('Task limits', '任务限额')}</h3>
+    {policyRows(roster).map(task => <TaskLimits key={task.taskId} task={task} mutate={mutate} />)}
     {!policies.tasks?.length && <p>{copy('Limits appear here when a task is registered.', '登记任务后可在这里设置限额。')}</p>}
+    {Boolean(policies.resources?.length) && <h3>{copy('Resource use', '资源占用')}</h3>}
     {(policies.resources ?? []).map(resource => <ResourceLease key={resource.id} resource={resource} roster={roster} mutate={mutate} />)}
   </>
 }
@@ -59,7 +120,27 @@ function TaskLimits({ task, mutate }) {
   const [tokens, setTokens] = useState(task.limits?.maxTokens ?? '')
   const localTime = value => value ? new Date(value - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0,16) : ''
   const [deadline, setDeadline] = useState(localTime(task.limits?.deadlineAt))
-  return <details className="mek-event"><summary>{task.title || task.taskId} · {copy('Tokens used', '已用 Token')}: {task.usage?.total ?? 0}</summary><form onSubmit={event => { event.preventDefault(); mutate('mek-policy-task', { taskId: task.taskId, limits: { maxParallel: Number(parallel), maxRevisions: Number(revisions), maxTokens: tokens === '' ? null : Number(tokens), deadlineAt: deadline ? new Date(deadline).getTime() : null } }) }}><div className="mek-form-row"><label>{copy('Parallel workers', '并行数')}<input type="number" min="1" max="32" value={parallel} onChange={event => setParallel(event.target.value)} /></label><label>{copy('Revision limit', '返工次数')}<input type="number" min="0" max="20" value={revisions} onChange={event => setRevisions(event.target.value)} /></label><label>{copy('Token budget (blank: unlimited)', 'Token 上限（留空不限）')}<input type="number" min="1" value={tokens} onChange={event => setTokens(event.target.value)} /></label><label>{copy('Deadline (local time)', '截止时间（本地时间）')}<input type="datetime-local" value={deadline} onChange={event => setDeadline(event.target.value)} /></label><button type="submit">{copy('Save limits', '保存限额')}</button></div>{task.blockedReason && <p role="status">{task.blockedReason}</p>}</form></details>
+  const [copyState, setCopyState] = useState('')
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(task.taskId)
+      setCopyState('copied')
+    } catch {
+      setCopyState('manual')
+    }
+  }
+  return <details className="mek-event mek-task-limits">
+    <summary>
+      <strong>{task.title}</strong>
+      <small>{[task.project, task.person, task.status && taskStatus(task.status), '#' + task.taskId.slice(0, 8)].filter(Boolean).join(' · ')}</small>
+      <small>{policyUsage(task)}</small>
+    </summary>
+    <div className="mek-policy-id">
+      <button type="button" onClick={copyId}>{copy('Copy full task ID', '复制完整任务编号')}</button>
+      {copyState === 'copied' && <span role="status">{copy('Copied', '已复制')}</span>}
+      {copyState === 'manual' && <label>{copy('Select and copy the task ID', '请选中并复制任务编号')}<input readOnly onFocus={event => event.target.select()} value={task.taskId} /></label>}
+    </div>
+    <form onSubmit={event => { event.preventDefault(); mutate('mek-policy-task', { taskId: task.taskId, limits: { maxParallel: Number(parallel), maxRevisions: Number(revisions), maxTokens: tokens === '' ? null : Number(tokens), deadlineAt: deadline ? new Date(deadline).getTime() : null } }) }}><div className="mek-form-row"><label>{copy('Parallel workers', '并行数')}<input type="number" min="1" max="32" value={parallel} onChange={event => setParallel(event.target.value)} /></label><label>{copy('Revision limit', '返工次数')}<input type="number" min="0" max="20" value={revisions} onChange={event => setRevisions(event.target.value)} /></label><label>{copy('Token budget (blank: unlimited)', 'Token 上限（留空不限）')}<input type="number" min="1" value={tokens} onChange={event => setTokens(event.target.value)} /></label><label>{copy('Deadline (local time)', '截止时间（本地时间）')}<input type="datetime-local" value={deadline} onChange={event => setDeadline(event.target.value)} /></label><button type="submit">{copy('Save limits', '保存限额')}</button></div>{task.blockedReason && <p role="status">{task.blockedReason}</p>}</form></details>
 }
 function Knowledge({ roster, mutate }) {
   const projects = roster.mekTeam?.knowledge ?? []
@@ -114,15 +195,16 @@ export function TeamOverview({ team, ctx, initialTab = 'activity', onClose, embe
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [success, setSuccess] = useState('')
   const changing = useRef(false)
   const mutate = async (endpoint, body) => { if (changing.current) return; changing.current = true; setBusy(true); setError(''); setSuccess(''); try { const result = await call(endpoint, body); await team.refresh(); setSuccess(result?.taskId ? `${copy('Task started: ', '任务已发起：')}${result.taskId}` : copy('Saved.', '已保存。')); return result } catch (failure) { setError(failure.message); return undefined } finally { changing.current = false; setBusy(false) } }
-  const tabs = [['activity','Activity','近况'],['tasks','Tasks','任务'],['knowledge','Knowledge','知识'],['workflows','Workflows','流程'],['policies','Behavior','行为'],['browser','Browser','浏览器']]
+  const tabs = [['activity','Activity','近况'],['tasks','Tasks','任务'],['outcomes','Outcomes','成效'],['knowledge','Knowledge','知识'],['workflows','Workflows','流程'],['policies','Behavior','行为'],['browser','Browser','浏览器']]
   const notify = async () => { if (typeof Notification !== 'function') { setError(copy('Notifications are not supported in this browser.', '此浏览器不支持系统通知。')); return } const outcome = await Notification.requestPermission(); setSuccess(outcome === 'granted' ? copy('Browser notifications enabled.', '已启用浏览器通知。') : copy('Notifications remain off. Important events are still available here.', '浏览器通知未开启，重要事项仍会保留在这里。')) }
   return <section className="mek-overview" aria-label={copy('Team overview', '团队概况')}>
     {!embedded && <header><h1>{copy('Team overview', '团队概况')}</h1><button onClick={onClose}>{copy('Back to conversation', '返回对话')}</button></header>}
     <nav aria-label={copy('Team sections', '团队页面')}>{tabs.map(([id,en,zh]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setError(''); setSuccess('') }}>{copy(en,zh)}</button>)}</nav>
-    <div className="mek-overview-content" aria-busy={busy}>
+    <div key={tab} className="mek-overview-content" aria-busy={busy}>
       {error && <p role="alert">{error}</p>}{success && <p role="status">{success}</p>}
       {tab === 'activity' && <><TeamActivity roster={roster} mutate={mutate} /><button onClick={() => void notify()}>{copy('Enable browser notifications', '启用浏览器通知')}</button></>}
       {tab === 'tasks' && <><h2>{copy('Task ledger', '任务台账')}</h2><TaskProgress team={team} ctx={ctx} all /></>}
+      {tab === 'outcomes' && <Outcomes advisor={roster.mekTeam?.advisor} />}
       {tab === 'knowledge' && <Knowledge roster={roster} mutate={mutate} />}
       {tab === 'workflows' && <Workflows roster={roster} mutate={mutate} />}
       {tab === 'policies' && <Policies roster={roster} mutate={mutate} />}
@@ -130,4 +212,32 @@ export function TeamOverview({ team, ctx, initialTab = 'activity', onClose, embe
     </div>
   </section>
 }
-export const OVERVIEW_CSS = `.mek-overview{display:flex;flex-direction:column;height:100%;min-height:0;max-width:1100px;width:100%;margin:auto;color:var(--bt-ink);font:13px/18px var(--bt-font, system-ui)}.mek-overview header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px}.mek-overview h1{font-size:17px;line-height:24px;margin:0;font-weight:500}.mek-overview h2{font-size:15px;line-height:20px;margin:0 0 12px;font-weight:600}.mek-overview h3{font-size:13px;font-weight:600;margin:24px 0 12px}.mek-overview nav{display:flex;gap:4px;border-bottom:1px solid var(--bt-line);padding:0 24px 8px;overflow:auto}.mek-overview button,.mek-overview select,.mek-overview input,.mek-overview textarea{font:inherit;color:var(--bt-ink);border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-height:32px;box-sizing:border-box}.mek-overview button{padding:6px 12px;cursor:pointer}.mek-overview button:hover{background:var(--bt-hover)}.mek-overview button:disabled{cursor:default;opacity:.5}.mek-overview nav [aria-current]{background:var(--bt-active);border-color:var(--bt-line-2)}.mek-overview input,.mek-overview textarea,.mek-overview select{padding:6px 8px;width:100%}.mek-overview input[type=checkbox]{width:16px;min-height:16px;margin:0;accent-color:var(--bt-accent)}.mek-overview-content{overflow:auto;flex:1;padding:20px 24px 32px;min-height:0}.mek-overview label{display:flex;flex-direction:column;gap:6px;margin:8px 0}.mek-overview textarea{resize:vertical}.mek-overview p{margin:8px 0 16px;white-space:pre-wrap;overflow-wrap:anywhere}.mek-overview form{margin:12px 0 20px}.mek-overview details{margin:12px 0}.mek-overview summary{cursor:pointer;padding:8px 0;min-height:28px}.mek-form-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.mek-form-row>label{flex:1;min-width:140px;margin:0}.mek-form-row>input{flex:1;min-width:160px}.mek-form-row>select{width:auto}.mek-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:32px}.mek-event{padding:12px 16px;border:1px solid var(--bt-line);border-radius:12px;margin:8px 0;background:var(--bt-card)}.mek-event[data-attention]{border-inline-start:3px solid var(--bt-accent)}.mek-event>div{display:flex;gap:12px;flex-wrap:wrap}.mek-event span,.mek-event time,.mek-event small{color:var(--bt-ink-2);font-size:12px}.mek-event time{margin-left:auto}.mek-overview [role=alert]{color:var(--bt-danger, var(--bt-accent))}.mek-overview :is(button,input,select,textarea):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-overview-entry{display:block;width:calc(100% - 16px);margin:8px;border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-card);color:var(--bt-ink);min-height:36px;font:13px var(--bt-font, system-ui);cursor:pointer}.mek-overview-entry[aria-pressed=true]{background:var(--bt-active)}.dsb-frame[data-rail] .mek-overview-entry{font-size:18px;min-width:28px;width:32px;margin:8px auto}.mek-overview-entry:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}@media(max-width:700px){.mek-overview header,.mek-overview-content{padding:12px}.mek-overview nav{padding-left:12px;padding-right:12px}.mek-overview header button{max-width:140px}}`
+export const OVERVIEW_CSS = `
+.mek-overview nav button{flex:none;white-space:nowrap}
+.mek-outcomes{overflow:auto}
+.mek-outcomes table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.mek-outcomes :is(th,td){padding:10px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--bt-line)}
+.mek-outcomes th{font-weight:500;color:var(--bt-ink-2)}
+.mek-outcomes th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:5em;max-width:18em}
+@media(max-width:500px){.mek-outcomes :is(th,td){font-size:12px;padding:8px 3px}}
+.mek-overview{display:flex;flex-direction:column;height:100%;min-height:0;max-width:1100px;width:100%;margin:auto;color:var(--bt-ink);font:13px/18px var(--bt-font, system-ui)}.mek-overview header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px}.mek-overview h1{font-size:17px;line-height:24px;margin:0;font-weight:500}.mek-overview h2{font-size:15px;line-height:20px;margin:0 0 12px;font-weight:600}.mek-overview h3{font-size:13px;font-weight:600;margin:24px 0 12px}.mek-overview nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--bt-line);padding:0 24px 8px}.mek-overview button,.mek-overview select,.mek-overview input,.mek-overview textarea{font:inherit;color:var(--bt-ink);border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-height:32px;box-sizing:border-box}.mek-overview button{padding:6px 12px;cursor:pointer}.mek-overview button:hover{background:var(--bt-hover)}.mek-overview button:disabled{cursor:default;opacity:.5}.mek-overview nav [aria-current]{background:var(--bt-active);border-color:var(--bt-line-2)}.mek-overview input,.mek-overview textarea,.mek-overview select{padding:6px 8px;width:100%}.mek-overview input[type=checkbox]{width:16px;min-height:16px;margin:0;accent-color:var(--bt-accent)}.mek-overview-content{overflow:auto;flex:1;padding:20px 24px 32px;min-height:0}.mek-overview label{display:flex;flex-direction:column;gap:6px;margin:8px 0}.mek-overview textarea{resize:vertical}.mek-overview p{margin:8px 0 16px;white-space:pre-wrap;overflow-wrap:anywhere}.mek-overview form{margin:12px 0 20px}.mek-overview details{margin:12px 0}.mek-overview summary{cursor:pointer;padding:8px 0;min-height:28px}.mek-form-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.mek-form-row>label{flex:1;min-width:140px;margin:0}.mek-form-row>input{flex:1;min-width:160px}.mek-form-row>select{width:auto}.mek-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:32px}.mek-event{padding:12px 16px;border:1px solid var(--bt-line);border-radius:12px;margin:8px 0;background:var(--bt-card)}.mek-event[data-attention]{border-inline-start:3px solid var(--bt-accent)}.mek-event>div{display:flex;gap:12px;flex-wrap:wrap}.mek-event span,.mek-event time,.mek-event small{color:var(--bt-ink-2);font-size:12px}.mek-event time{margin-left:auto}.mek-overview [role=alert]{color:var(--bt-danger, var(--bt-accent))}.mek-overview :is(button,input,select,textarea):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-overview-entry{display:block;width:calc(100% - 16px);margin:8px;border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-card);color:var(--bt-ink);min-height:36px;font:13px var(--bt-font, system-ui);cursor:pointer}.mek-overview-entry[aria-pressed=true]{background:var(--bt-active)}.dsb-frame[data-rail] .mek-overview-entry{font-size:18px;min-width:28px;width:32px;margin:8px auto}.mek-overview-entry:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}@media(max-width:700px){.mek-overview header,.mek-overview-content{padding:12px}.mek-overview nav{padding-left:12px;padding-right:12px}.mek-overview header button{max-width:140px}}
+.mek-overview button[type=submit]{background:var(--bt-accent);color:var(--bt-accent-ink);border-color:transparent}
+.mek-overview button[type=submit]:hover{filter:brightness(.94)}
+.mek-overview .mek-task-limits{padding:4px 12px;overflow-wrap:anywhere}
+.mek-task-limits summary>small{display:block;margin:4px 0 0 16px;font-variant-numeric:tabular-nums}
+.mek-task-limits .mek-policy-id{align-items:center;margin-top:8px}
+.mek-policy-id label{flex:1;min-width:0}
+.mek-overview .mek-task-limits form{margin-bottom:8px}
+.mek-overview .mek-task-limits input{min-width:0}
+.bt-settings-layer[data-compact] .mek-overview{container-type:inline-size}
+.bt-settings-layer[data-compact] .mek-overview>nav{padding:8px 12px}
+.bt-settings-layer[data-compact] .mek-overview>nav>button{flex:1 0 auto;padding:6px 8px;min-height:44px}
+@container (max-width:369px){
+  .bt-settings-layer[data-compact] .mek-overview>nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bt-settings-layer[data-compact] .mek-overview>nav>button{padding-inline:2px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
+.bt-settings-layer[data-compact] .mek-overview-content{padding:16px 12px 32px}
+.bt-settings-layer[data-compact] .mek-overview :is(button,select,input:not([type=checkbox]),.mek-check){min-height:44px;max-width:100%}
+.bt-settings-layer[data-compact] .mek-overview .mek-form-row>label{min-width:min(100%,140px)}
+.bt-settings-layer[data-compact] .mek-task-limits .mek-form-row>button{width:100%}
+`

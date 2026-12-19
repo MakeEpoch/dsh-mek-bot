@@ -6,6 +6,7 @@ import { currentPart, previewOf, relativeShort } from './text.js'
 import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, SwitchIcon, CloudDownloadIcon, SignInIcon, SignOutIcon, SlidersIcon } from './icons.js'
 import { lookOf, MAIN_LOOK } from './characters.js'
 import { botState, BotMark, BotAvatar, RoomAvatar } from './mark.js'
+import { botExecuting, roomExecuting } from './execution.js'
 import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
 import { springEasing, SPRING_POP, SPRING_SHAPE, useLinger, useViewport, viewBottom } from './motion.js'
@@ -28,7 +29,10 @@ function useMarkedUnread(id, active, marked, actions) {
 
 const PinMark = () => h('span', { className: 'bt-pin', 'aria-hidden': true }, h(PinMarkIcon))
 
-const NavigationAvatar = ({ children, unread, taskNews, active }) => h('span', { className: 'mek-nav-avatar' }, children,
+// The header tab shakes only its icon. Unread stays put, and the row itself does not move.
+const NavigationAvatar = ({ children, unread, taskNews, active, executing }) => h('span', {
+  className: 'mek-nav-avatar', 'data-executing': executing || undefined,
+}, executing ? h('span', { className: 'mek-nav-peek', title: t('Executing') }, children) : children,
   taskNews || unread && !active ? h('span', { className: 'mek-nav-unread', 'aria-hidden': true, title: taskNews ? t('Unread tasks') : t('Unread activity') }) : null)
 
 // The rail shows a row's name only on hover; the wide list does so when the name is
@@ -49,7 +53,7 @@ const useApproval = (useWork, match) => (useWork ? useWork(work => (work.approva
 // Picked as text, so a row redraws only when what it shows changes.
 const useGroupWork = (useWork, pick) => (useWork ? useWork(work => JSON.stringify(pick(work.rooms ?? {}))) : '[]')
 const workKeys = text => JSON.parse(text)
-const doingOf = ({ tool, said, note, target, switching }) => ({ tool, said, note, target, switching })
+const doingOf = ({ tool, said, note, target, switching, resourceWait }) => ({ tool, said, note, target, switching, ...(resourceWait ? { resourceWait } : {}) })
 const workLine = (lead, doing, more) => h(Shimmer, null, `${lead} · ${workPhrase(doing)}…${more > 0 ? ` +${more}` : ''}`)
 // The row already names the Bot; its own-chat preview is just what it is doing.
 const doingLine = doing => h(Shimmer, null, `${workPhrase(doing)}…`)
@@ -76,8 +80,16 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
   const doing = useActivity(map => map[id])
   // Work in a group runs in a Session of its own, so the Bot's chat stays idle meanwhile.
   const groups = workKeys(useGroupWork(useWork, rooms => Object.entries(rooms).flatMap(([roomId, entries]) => entries.filter(entry => entry.botId === id).map(entry => ({ id: roomId, ...doingOf(entry) })))))
+  const own = workKeys(useWork ? useWork(work => {
+    const entry = work.bots?.[id]
+    return JSON.stringify(entry ? { resourceWait: Boolean(entry.resourceWait), roomId: entry.roomId } : null)
+  }) : 'null')
+  const approvals = workKeys(useWork ? useWork(work => JSON.stringify((work.approvals ?? []).map(item => ({ botId: item.botId, roomId: item.roomId })))) : '[]')
+  const executing = navigation === true && botExecuting({ running, own, groups, approvals, botId: id })
   const away = !running && groups.length > 0
   const state = botState(running || away, doing, alert)
+  // The header tab does not reuse the working bob. Only a real turn shakes the icon.
+  const markState = navigation && (executing || ['working', 'thinking', 'searching', 'sending', 'orbit'].includes(state)) ? 'idle' : state
   // A Bot running in its own chat previews what it is doing, like a group's row.
   const runningLine = running && doing ? doingLine(doing) : null
   const awayLine = away ? workLine(roster.roomsById[groups[0].id]?.name ?? t('a group chat'), groups[0], groups.length - 1) : null
@@ -89,13 +101,13 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
     actions.openMenu({ kind: 'bot', id, x: event.clientX, y: event.clientY })
   }
   const pinned = bot.pinned === true && !tile
-  const label = [bot.name, main ? t('Main Bot') : '', pinned ? t('Pinned') : '', running || away ? t('Working') : '', waitsFor, approval ? t('Waiting for your approval') : alert ? t('Waiting for your answer') : '', unread ? t('Unread activity') : '', taskNews ? t('Unread tasks') : ''].filter(Boolean).join(', ')
+  const label = [bot.name, main ? t('Main Bot') : '', pinned ? t('Pinned') : '', navigation ? (executing ? t('Executing') : '') : (running || away ? t('Working') : ''), waitsFor, approval ? t('Waiting for your approval') : alert ? t('Waiting for your answer') : '', unread ? t('Unread activity') : '', taskNews ? t('Unread tasks') : ''].filter(Boolean).join(', ')
   if (tile && wide && !navigation) {
     return h('div', { className: 'bt-tile-wrap' }, h('button', {
       type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
       'data-bot-id': id, title: preview || bot.name, onClick: () => actions.openSession(id), onContextMenu,
     },
-    h(BotAvatar, { bot, size: 60, state, main: true }),
+    h(BotAvatar, { bot, size: 60, state: markState, main: true }),
     h('span', { className: 'bt-tile-name' }, bot.name),
     bot.role ? h('span', { className: 'bt-chip' }, bot.role) : null))
   }
@@ -104,7 +116,7 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
     'aria-expanded': navigation && active ? details === part : undefined,
     'data-bot-id': id, title: wide ? undefined : bot.name, onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id), onContextMenu,
   },
-  navigation ? h(NavigationAvatar, { unread, taskNews, active }, h(BotAvatar, { bot, size: 22, state, main })) : h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
+  navigation ? h(NavigationAvatar, { unread, taskNews, active, executing }, h(BotAvatar, { bot, size: 22, state: markState, main })) : h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, bot.name), pinned && !navigation ? h(PinMark) : null),
@@ -128,19 +140,22 @@ function RoomRow({ room, roster, actions, useSessions, useSessionStatus, useSess
   const taskNews = navigation && actions.taskUnread?.(id)
   useMarkedUnread(id, active, marked, actions)
   const approval = useApproval(useWork, entry => entry.roomId === id)
-  const members = workKeys(useGroupWork(useWork, rooms => (rooms[id] ?? []).filter(entry => entry.botId !== undefined).map(entry => ({ id: entry.botId, ...doingOf(entry) }))))
+  const turns = workKeys(useGroupWork(useWork, rooms => (rooms[id] ?? []).map(entry => ({ id: entry.botId, ...doingOf(entry) }))))
+  const members = turns.filter(entry => entry.id !== undefined)
+  const approvals = workKeys(useWork ? useWork(work => JSON.stringify((work.approvals ?? []).filter(item => item.roomId === id).map(item => ({ botId: item.botId, roomId: item.roomId })))) : '[]')
+  const executing = navigation === true && roomExecuting(turns, approvals, id)
   const first = roster.byId[members[0]?.id]
   const workingLine = first ? workLine(first.name, members[0], members.length - 1) : null
   if (room.hidden && !active && !showHidden) return null
   const pinned = room.pinned === true
-  const label = [room.name, pinned ? t('Pinned') : '', members.length > 0 ? t('Working') : '', approval ? t('Waiting for your approval') : '', taskNews ? t('Unread tasks') : '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
+  const label = [room.name, pinned ? t('Pinned') : '', navigation ? (executing ? t('Executing') : '') : (members.length > 0 ? t('Working') : ''), approval ? t('Waiting for your approval') : '', taskNews ? t('Unread tasks') : '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
   return h('button', {
     type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
     'aria-expanded': navigation && active ? details === id : undefined,
     'data-room-id': id, title: wide ? undefined : room.name, onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id),
     onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'room', id, x: event.clientX, y: event.clientY }) },
   },
-  navigation ? h(NavigationAvatar, { unread, taskNews, active }, h(RoomAvatar, { room, roster, size: 22 })) : h(RoomAvatar, { room, roster, size: wide ? 36 : 44 }),
+  navigation ? h(NavigationAvatar, { unread, taskNews, active, executing }, h(RoomAvatar, { room, roster, size: 22 })) : h(RoomAvatar, { room, roster, size: wide ? 36 : 44 }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, room.name), pinned && !navigation ? h(PinMark) : null),

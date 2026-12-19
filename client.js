@@ -212,6 +212,7 @@ var ZH = {
   // Shared
   "Main Bot": "主 Bot",
   Working: "进行中",
+  Executing: "执行中",
   "Waiting for your answer": "等你回答",
   "Waiting for {names}": "等 {names} 交回",
   "Unread activity": "有未读",
@@ -2417,7 +2418,8 @@ function RoomAvatar({ room: room2, roster, size = 36 }) {
 var import_react3 = require("react");
 var escapeLayers = [];
 var onEscapeKey = (event) => {
-  if (event.key === "Escape") escapeLayers.at(-1)?.current();
+  if (event.key !== "Escape" || event.defaultPrevented || event.target?.closest?.("dialog[open]")) return;
+  escapeLayers.at(-1)?.current();
 };
 function useEscape(onClose) {
   const ref = (0, import_react3.useRef)(onClose);
@@ -9236,9 +9238,9 @@ function teamActions({ call: call2, after, partFor, roster, ui: ui2, live, cards
     },
     toggleDetails: (id, force) => {
       ui2.set((state) => {
-        const details = force || state.details !== id || state.view !== "details" ? id : null;
-        if (details === null && panelFolded?.("details") === true) return { ...state, renaming: false, tab: null, details: id, view: "details", panelYield: true };
-        return { ...state, renaming: false, tab: null, details, view: "details" };
+        const details2 = force || state.details !== id || state.view !== "details" ? id : null;
+        if (details2 === null && panelFolded?.("details") === true) return { ...state, renaming: false, tab: null, details: id, view: "details", panelYield: true };
+        return { ...state, renaming: false, tab: null, details: details2, view: "details" };
       });
     },
     // The open panel follows the main view; a subject with no browser (a group
@@ -15360,7 +15362,7 @@ function UsagePage({ roster, actions, focusId }) {
     const faces2 = view.owners.map((owner) => ownerFace(owner, roster));
     const lifetime = /* @__PURE__ */ new Map();
     for (const row of view.rows) lifetime.set(row[MODEL], (lifetime.get(row[MODEL]) ?? 0) + tokensOf(row));
-    const modelPaint = new Map([...lifetime].sort((a, b) => b[1] - a[1]).map(([model], rank) => [model, `var(--bt-ink-${MODEL_INKS[rank % MODEL_INKS.length]})`]));
+    const modelPaint = new Map([...lifetime].sort((a, b) => b[1] - a[1]).map(([model], rank2) => [model, `var(--bt-ink-${MODEL_INKS[rank2 % MODEL_INKS.length]})`]));
     const models2 = view.models.map((model, at) => {
       const name = model.name || model.model || t("Unknown model");
       const paint = modelPaint.get(at) ?? "var(--bt-us-rest)";
@@ -16958,7 +16960,24 @@ function GroupsPage({ roster, actions, run: run2 }) {
 function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview: TeamOverview2, leaving = false }) {
   const [error, setError] = (0, import_react49.useState)("");
   const close = (0, import_react49.useCallback)(() => actions.closeSettings(), []);
-  useEscape(close);
+  const layer = (0, import_react49.useRef)(null);
+  const backButton = (0, import_react49.useRef)(null);
+  const [compact2, setCompact] = (0, import_react49.useState)(() => scopedWindow.innerWidth <= 640);
+  const [showPages, setShowPages] = (0, import_react49.useState)(() => compact2 && page === "general" && !id);
+  (0, import_react49.useEffect)(() => {
+    const node = layer.current;
+    if (!node) return;
+    const measure = () => {
+      if (!node.clientWidth) return;
+      const narrow = node.clientWidth <= 640;
+      setCompact(narrow);
+      if (!narrow) setShowPages(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const run2 = (promise) => Promise.resolve(promise).then(() => {
     setError("");
     return true;
@@ -16974,6 +16993,21 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview: Te
   const label3 = t(pages.find(([key]) => key === shown)[1]);
   const back = bot ? t("Back to Bots") : room2 ? t("Back to group chats") : usageFocus ? t("All usage") : null;
   const nav = useGlide(shown, { axis: "y" });
+  const atIndex = compact2 && showPages;
+  const goBack = () => {
+    if (back) actions.openSettings(shown);
+    else setShowPages(true);
+  };
+  useEscape(() => compact2 && !atIndex ? goBack() : close());
+  (0, import_react49.useEffect)(() => {
+    if (!compact2 || leaving) return;
+    const focus = atIndex ? nav.box.current?.querySelector('[aria-current="page"]') : backButton.current;
+    focus?.focus();
+  }, [atIndex, compact2, shown, back, leaving]);
+  const select = (key) => {
+    setShowPages(false);
+    actions.openSettings(key);
+  };
   const pageKey = `${shown}:${bot?.id ?? room2?.id ?? ""}`;
   const depth = bot || room2 ? 1 : 0;
   const last = (0, import_react49.useRef)({ key: pageKey, depth, move: "up" });
@@ -16985,11 +17019,12 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview: Te
   const errorLine = error ? (0, import_react49.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null;
   return (0, import_react49.createElement)(
     "div",
-    { className: "bt-settings-layer", "data-leaving": leaving || void 0 },
+    { ref: layer, className: "bt-settings-layer", "data-leaving": leaving || void 0, "data-compact": compact2 || void 0 },
     (0, import_react49.createElement)("div", { className: "bt-scrim", onMouseDown: close }),
     (0, import_react49.createElement)(
       "div",
-      { className: "bt-settings", role: "dialog", "aria-modal": true, "aria-label": t("DS Bot settings") },
+      { className: "bt-settings", role: "dialog", "aria-modal": true, "aria-label": t("DS Bot settings"), "data-index": atIndex || void 0 },
+      compact2 ? (0, import_react49.createElement)("h2", { className: "bt-settings-index-title" }, t("Bot settings")) : null,
       (0, import_react49.createElement)(
         "nav",
         { ref: nav.box, className: "bt-settings-nav", "aria-label": t("Settings pages") },
@@ -16999,8 +17034,8 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview: Te
           type: "button",
           className: "bt-settings-item",
           "aria-current": shown === key ? "page" : void 0,
-          onClick: () => actions.openSettings(key)
-        }, (0, import_react49.createElement)(PAGE_ICONS[key]), t(text4))),
+          onClick: () => select(key)
+        }, (0, import_react49.createElement)(PAGE_ICONS[key]), t(text4), compact2 ? (0, import_react49.createElement)(ChevronRightIcon) : null)),
         actions.openHarnessSettings ? (0, import_react49.createElement)("button", {
           type: "button",
           className: "bt-settings-item bt-settings-shell",
@@ -17017,7 +17052,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, TeamOverview: Te
         (0, import_react49.createElement)(
           "div",
           { className: "bt-settings-head" },
-          back ? (0, import_react49.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: () => actions.openSettings(shown) }, (0, import_react49.createElement)(ChevronLeftIcon)) : null,
+          back || compact2 ? (0, import_react49.createElement)("button", { ref: backButton, type: "button", className: "bt-icon-btn", "aria-label": back ?? t("Settings pages"), title: back ?? t("Settings pages"), onClick: goBack }, (0, import_react49.createElement)(ChevronLeftIcon)) : null,
           (0, import_react49.createElement)("h2", { key: bot?.id ?? room2?.id ?? shown }, bot?.name ?? room2?.name ?? label3)
         ),
         shown === "usage" ? null : (0, import_react49.createElement)(
@@ -17731,14 +17766,14 @@ html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-pane,.bt-panel)::befo
 .bt-settings-layer{position:fixed;inset:var(--dsh-frame-chrome-top,0px) 0 0;z-index:60;display:flex;align-items:center;justify-content:center;font-family:var(--bt-font)}
 .bt-scrim{position:absolute;inset:0;background:rgba(0,0,0,.32);animation:bt-fade .22s ease-out}
 body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
-.bt-settings{--bt-set-w:min(1100px,calc(100vw - 48px));--bt-set-h:min(780px,calc(100vh - 2*max(32px,var(--dsh-frame-overlay-top,32px))));position:relative;width:var(--bt-set-w);height:var(--bt-set-h);background:var(--bt-main);border-radius:16px;border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);display:flex;overflow:hidden;color:var(--bt-ink);animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
+.bt-settings{max-width:100%;max-height:100%;--bt-set-w:min(1100px,calc(100vw - 48px));--bt-set-h:min(780px,calc(100vh - 2*max(32px,var(--dsh-frame-overlay-top,32px))));position:relative;width:var(--bt-set-w);height:var(--bt-set-h);background:var(--bt-main);border-radius:16px;border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);display:flex;overflow:hidden;color:var(--bt-ink);animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
 :is(.bt-settings-layer,.bt-mem-layer)[data-leaving]{pointer-events:none}
 :is(.bt-settings-layer,.bt-mem-layer)[data-leaving] .bt-scrim{opacity:0;transition:opacity .16s ease-in}
 :is(.bt-settings-layer,.bt-mem-layer)[data-leaving]>[role=dialog]{animation:bt-dialog-sink .16s cubic-bezier(.4,0,1,1) forwards}
 @keyframes bt-dialog-rise{from{transform:translateY(12px) scale(.96)}}
 @keyframes bt-dialog-sink{to{opacity:0;transform:translateY(6px) scale(.975);filter:blur(3px)}}
 @media (prefers-reduced-motion:reduce){.bt-settings,.bt-scrim,.bt-settings-page>*{animation:bt-fade .12s ease-out!important}}
-.bt-settings-nav{position:relative;width:198px;flex:none;padding:16px 8px;border-right:.5px solid var(--bt-line);display:flex;flex-direction:column;gap:2px;background:var(--bt-sidebar);box-sizing:border-box}
+.bt-settings-nav{position:relative;overflow-y:auto;scrollbar-width:thin;width:198px;flex:none;padding:16px 8px;border-right:.5px solid var(--bt-line);display:flex;flex-direction:column;gap:2px;background:var(--bt-sidebar);box-sizing:border-box}
 .bt-settings-item{position:relative;z-index:1;display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:20px;cursor:pointer;text-align:left;transition:background-color .12s ease,color .12s ease}
 .bt-settings-item:hover{color:var(--bt-ink);background:var(--bt-hover)}
 .bt-settings-item[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
@@ -17749,9 +17784,9 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 /* Usage while another page is open: out of the flow, so it keeps its layout, and not
    rendered. */
 .bt-settings-usage[data-off]{position:absolute;top:0;left:198px;width:calc(var(--bt-set-w) - 198px);height:100%;box-sizing:border-box;content-visibility:hidden;pointer-events:none}
-.bt-settings-main{flex:none;display:flex;flex-direction:column;min-width:0;width:calc(var(--bt-set-w) - 198px);height:var(--bt-set-h)}
+.bt-settings-main{flex:1;display:flex;flex-direction:column;min-width:0;height:100%}
 .bt-settings-head{display:flex;align-items:center;gap:6px;padding:16px 56px 4px 20px}
-.bt-settings-head h2{margin:0;font-size:15px;line-height:24px;font-weight:600;animation:bt-veil-in .2s ease-out}
+.bt-settings-head h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0;font-size:15px;line-height:24px;font-weight:600;animation:bt-veil-in .2s ease-out}
 .bt-settings-head>.bt-icon-btn{animation:bt-back-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .16s ease-out}
 @keyframes bt-back-in{from{translate:6px 0;scale:.8}}
 .bt-settings-scroll{flex:1;overflow-y:auto;padding:12px 20px 24px;display:flex;flex-direction:column;gap:20px;scrollbar-width:thin}
@@ -18148,24 +18183,31 @@ body[data-ds-dark-theme] .bt-theme-chip i{background:var(--da)}
 :is(.bt-icon-btn,.bt-settings-close,.bt-nc-send,.bt-shape,.bt-swatch,.bt-color,.bt-x,.bt-q-x,.bt-palette-clear):active:not(:disabled){scale:.9}
 :is(.bt-soft,.bt-send,.bt-mini,.bt-tab,.bt-avedit-tab,.bt-pick,.bt-q-submit,.bt-q-btn):active:not(:disabled){scale:.96}
 @media (prefers-reduced-motion:reduce){.bt-thumb{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*{animation:none}}
-/* Phone-width viewports: the settings dialog takes the whole screen, its page
-   list becomes a horizontal strip across the top, and fixed-width pages wrap
+/* Phone-width viewports: the settings dialog takes the whole scene.
+   The list and the selected page share one pane. Fixed-width pages wrap
    or scroll instead of overflowing. These rules sit at the end of the sheet:
    the base column widths below would otherwise win the cascade back. */
+.bt-settings-layer[data-compact] .bt-settings{width:100%;height:100%;border-radius:0;border-width:0;flex-direction:column}
+.bt-settings-layer[data-compact] .bt-settings:not([data-index]) :is(.bt-settings-nav,.bt-settings-index-title),
+.bt-settings[data-index] :is(.bt-settings-main,.bt-thumb){display:none}
+.bt-settings[data-index] .bt-settings-nav{width:100%;flex:1;min-height:0;padding:8px 12px calc(12px + env(safe-area-inset-bottom,0px));border:0;background:var(--bt-main)}
+.bt-settings[data-index] .bt-settings-item{flex:none;gap:12px;min-height:44px;font-size:14px;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-settings[data-index] .bt-settings-item>svg:last-child:not(:only-of-type){margin-left:auto;color:var(--bt-ink-2)}
+.bt-settings[data-index] .bt-settings-item>svg:first-child{color:var(--bt-ink-2)}
+.bt-settings[data-index] .bt-settings-item:hover{background:var(--bt-hover)}
+.bt-settings[data-index] .bt-settings-shell{margin-top:8px}
+.bt-settings-layer[data-compact] .bt-settings-main{width:100%;min-height:0;height:auto}
+.bt-settings-layer[data-compact] .bt-settings-usage[data-off]{left:0;width:100%}
+.bt-settings-layer[data-compact] .bt-settings-scroll{overflow-x:clip}
+.bt-settings-layer[data-compact] .bt-set-row{flex-direction:column;align-items:stretch;gap:8px}
+.bt-settings-layer[data-compact] .bt-set-row>.bt-set-copy{width:100%}
+.bt-settings-layer[data-compact] .bt-set-model .bt-set-control{max-width:none}
+.bt-settings-layer[data-compact] :is(.bt-settings-head,.bt-settings-index-title){display:flex;align-items:center;flex:none;min-height:52px;padding:0 52px 0 6px;border-bottom:1px solid var(--bt-line)}
+.bt-settings-layer[data-compact] .bt-settings-index-title{margin:0;padding-left:20px;font-size:16px;line-height:24px}
+.bt-settings-layer[data-compact] .bt-settings-head>.bt-icon-btn,.bt-settings-layer[data-compact] .bt-settings-close{width:44px;height:44px;flex:none}
+.bt-settings-layer[data-compact] .bt-settings-close{top:4px;right:4px;background:transparent}
+.bt-settings-layer[data-compact] .bt-settings-close:hover{background:var(--bt-hover)}
 @media (max-width:640px){
-  .bt-settings-layer{align-items:stretch;justify-content:stretch}
-  .bt-settings{--bt-set-w:100vw;--bt-set-h:100vh;width:100vw;height:100vh;height:100dvh;border-radius:0;border-width:0;flex-direction:column}
-  /* Right padding is not honored inside a scrolling flex row; a transparent
-     right border keeps the last tab clear of the close button. */
-  .bt-settings-nav{width:100%;flex:none;flex-direction:row;align-items:center;overflow-x:auto;padding:8px;border:0;border-right:52px solid transparent;border-bottom:.5px solid var(--bt-line);scrollbar-width:thin;box-sizing:border-box}
-  .bt-settings-item{flex:none}
-  .bt-settings-shell{margin-top:0;margin-left:auto;flex:none}
-  .bt-settings-main{width:100%;flex:1;min-height:0;height:auto}
-  .bt-settings-usage[data-off]{left:0;width:100%}
-  .bt-settings-scroll{overflow-x:clip}
-  .bt-set-row{flex-direction:column;align-items:stretch;gap:8px}
-  .bt-set-row>.bt-set-copy{width:100%}
-  .bt-set-model .bt-set-control{max-width:none}
   .bt-avedit{width:min(300px,calc(100vw - 32px))}
   .bt-shape-row{grid-template-columns:repeat(4,1fr)}
 }
@@ -19278,7 +19320,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, a
   const room2 = roster.roomsById[sessionId];
   const [view, setView] = (0, import_react52.useState)(startTab === "settings" && (owner || room2) ? "settings" : "overview");
   (0, import_react52.useEffect)(() => {
-    setTab(tabOf(startTab));
+    if (startTab !== "settings") setTab(tabOf(startTab));
     setView(startTab === "settings" && (owner || room2) ? "settings" : "overview");
   }, [startTab]);
   const [editing, setEditing] = (0, import_react52.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
@@ -19336,6 +19378,17 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, a
         bot ? (0, import_react52.createElement)(BotSettingsForm, { bot, roster, actions, run: run2 }) : (0, import_react52.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
+  }
+  if (tab === "sourceTask" && TaskPanel && (bot || room2)) {
+    const back = () => {
+      setTab("details");
+      actions.showDetails(sessionId, "details");
+    };
+    return (0, import_react52.createElement)(
+      "div",
+      { className: "bt-drawer-body mek-task-drawer", "data-move": move },
+      (0, import_react52.createElement)(TaskPanel, { key: sessionId, sessionId, mode: "source", navigation: { back, close, hasStrip } })
+    );
   }
   const more = drawerMenuKeys({
     bot: bot !== void 0,
@@ -19413,10 +19466,9 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, a
     ) : null,
     (0, import_react52.createElement)(
       "div",
-      { key: `body:${tab}`, className: `bt-drawer-body${tab === "sourceTask" ? " mek-task-drawer" : ""}`, "data-move": move },
+      { key: `body:${tab}`, className: "bt-drawer-body", "data-move": move },
       errorLine,
       tab === "details" ? identity : null,
-      tab === "sourceTask" && TaskPanel ? (0, import_react52.createElement)(TaskPanel, { key: sessionId, sessionId, mode: "source" }) : null,
       room2 && tab === "details" ? (0, import_react52.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, openSettings: () => setView("settings") }) : null,
       bot && tab === "details" ? [
         (0, import_react52.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
@@ -20708,6 +20760,22 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   );
 }
 
+// src/client/execution.js
+function entryExecuting(entry) {
+  return Boolean(entry) && entry.resourceWait == null;
+}
+function heldForApproval(approvals, botId, roomId) {
+  return (approvals ?? []).some((item) => item.botId === botId && item.roomId === roomId);
+}
+function roomExecuting(members, approvals, roomId) {
+  return (members ?? []).some((entry) => entryExecuting(entry) && !heldForApproval(approvals, entry.id, roomId));
+}
+function botExecuting({ running, own, groups, approvals, botId }) {
+  const ownTurn = own?.roomId == null;
+  if (running && ownTurn && !own?.resourceWait && !heldForApproval(approvals, botId, void 0)) return true;
+  return (groups ?? []).some((entry) => entryExecuting(entry) && !heldForApproval(approvals, botId, entry.id));
+}
+
 // src/client/sidebar.js
 var import_react56 = require("react");
 function useMarkedUnread(id, active, marked, actions) {
@@ -20716,10 +20784,13 @@ function useMarkedUnread(id, active, marked, actions) {
   }, [active, marked]);
 }
 var PinMark = () => (0, import_react56.createElement)("span", { className: "bt-pin", "aria-hidden": true }, (0, import_react56.createElement)(PinMarkIcon));
-var NavigationAvatar = ({ children, unread, taskNews, active }) => (0, import_react56.createElement)(
+var NavigationAvatar = ({ children, unread, taskNews, active, executing }) => (0, import_react56.createElement)(
   "span",
-  { className: "mek-nav-avatar" },
-  children,
+  {
+    className: "mek-nav-avatar",
+    "data-executing": executing || void 0
+  },
+  executing ? (0, import_react56.createElement)("span", { className: "mek-nav-peek", title: t("Executing") }, children) : children,
   taskNews || unread && !active ? (0, import_react56.createElement)("span", { className: "mek-nav-unread", "aria-hidden": true, title: taskNews ? t("Unread tasks") : t("Unread activity") }) : null
 );
 var nameIfCut = (event) => {
@@ -20731,14 +20802,14 @@ var nameIfCut = (event) => {
 var useApproval = (useWork, match) => useWork ? useWork((work) => (work.approvals ?? []).some(match)) : false;
 var useGroupWork = (useWork, pick2) => useWork ? useWork((work) => JSON.stringify(pick2(work.rooms ?? {}))) : "[]";
 var workKeys = (text4) => JSON.parse(text4);
-var doingOf = ({ tool, said, note, target, switching }) => ({ tool, said, note, target, switching });
+var doingOf = ({ tool, said, note, target, switching, resourceWait }) => ({ tool, said, note, target, switching, ...resourceWait ? { resourceWait } : {} });
 var workLine = (lead, doing, more) => (0, import_react56.createElement)(Shimmer, null, `${lead} · ${workPhrase(doing)}…${more > 0 ? ` +${more}` : ""}`);
 var doingLine = (doing) => (0, import_react56.createElement)(Shimmer, null, `${workPhrase(doing)}…`);
 var waitingFor = (roster, waits) => {
   const names = [...(waits?.bots ?? []).map((id) => roster.byId[id]?.name), ...(waits?.rooms ?? []).map((id) => roster.roomsById[id]?.name)].filter(Boolean);
   return names.length === 0 ? "" : t("Waiting for {names}", { names: names.join(t(" and ")) });
 };
-function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, wide, marked, navigation, selectedId, details, showHidden }) {
+function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, wide, marked, navigation, selectedId, details: details2, showHidden }) {
   const id = bot.id;
   const part = currentPart(bot);
   const preview = useSessions((list) => previewOf(list, part, roster.exchangeTurns[part]));
@@ -20754,8 +20825,15 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
   const alert = roster.questions?.[part] !== void 0 || approval;
   const doing = useActivity((map) => map[id]);
   const groups = workKeys(useGroupWork(useWork, (rooms) => Object.entries(rooms).flatMap(([roomId, entries2]) => entries2.filter((entry) => entry.botId === id).map((entry) => ({ id: roomId, ...doingOf(entry) })))));
+  const own = workKeys(useWork ? useWork((work) => {
+    const entry = work.bots?.[id];
+    return JSON.stringify(entry ? { resourceWait: Boolean(entry.resourceWait), roomId: entry.roomId } : null);
+  }) : "null");
+  const approvals = workKeys(useWork ? useWork((work) => JSON.stringify((work.approvals ?? []).map((item) => ({ botId: item.botId, roomId: item.roomId })))) : "[]");
+  const executing = navigation === true && botExecuting({ running, own, groups, approvals, botId: id });
   const away = !running && groups.length > 0;
   const state = botState(running || away, doing, alert);
+  const markState = navigation && (executing || ["working", "thinking", "searching", "sending", "orbit"].includes(state)) ? "idle" : state;
   const runningLine = running && doing ? doingLine(doing) : null;
   const awayLine = away ? workLine(roster.roomsById[groups[0].id]?.name ?? t("a group chat"), groups[0], groups.length - 1) : null;
   const waits = workKeys(useWork ? useWork((work) => JSON.stringify(work.waiting?.[id] ?? null)) : "null");
@@ -20766,7 +20844,7 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
     actions.openMenu({ kind: "bot", id, x: scopedPoint(event).x, y: scopedPoint(event).y });
   };
   const pinned = bot.pinned === true && !tile;
-  const label3 = [bot.name, main ? t("Main Bot") : "", pinned ? t("Pinned") : "", running || away ? t("Working") : "", waitsFor, approval ? t("Waiting for your approval") : alert ? t("Waiting for your answer") : "", unread ? t("Unread activity") : "", taskNews ? t("Unread tasks") : ""].filter(Boolean).join(", ");
+  const label3 = [bot.name, main ? t("Main Bot") : "", pinned ? t("Pinned") : "", navigation ? executing ? t("Executing") : "" : running || away ? t("Working") : "", waitsFor, approval ? t("Waiting for your approval") : alert ? t("Waiting for your answer") : "", unread ? t("Unread activity") : "", taskNews ? t("Unread tasks") : ""].filter(Boolean).join(", ");
   if (tile && wide && !navigation) {
     return (0, import_react56.createElement)("div", { className: "bt-tile-wrap" }, (0, import_react56.createElement)(
       "button",
@@ -20780,7 +20858,7 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
         onClick: () => actions.openSession(id),
         onContextMenu
       },
-      (0, import_react56.createElement)(BotAvatar, { bot, size: 60, state, main: true }),
+      (0, import_react56.createElement)(BotAvatar, { bot, size: 60, state: markState, main: true }),
       (0, import_react56.createElement)("span", { className: "bt-tile-name" }, bot.name),
       bot.role ? (0, import_react56.createElement)("span", { className: "bt-chip" }, bot.role) : null
     ));
@@ -20792,14 +20870,14 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
       className: "bt-row",
       "aria-label": label3,
       "aria-current": active ? "page" : void 0,
-      "aria-expanded": navigation && active ? details === part : void 0,
+      "aria-expanded": navigation && active ? details2 === part : void 0,
       "data-bot-id": id,
       title: wide ? void 0 : bot.name,
       onMouseEnter: wide ? nameIfCut : void 0,
       onClick: () => actions.openSession(id),
       onContextMenu
     },
-    navigation ? (0, import_react56.createElement)(NavigationAvatar, { unread, taskNews, active }, (0, import_react56.createElement)(BotAvatar, { bot, size: 22, state, main })) : (0, import_react56.createElement)(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
+    navigation ? (0, import_react56.createElement)(NavigationAvatar, { unread, taskNews, active, executing }, (0, import_react56.createElement)(BotAvatar, { bot, size: 22, state: markState, main })) : (0, import_react56.createElement)(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
     pinned && !wide ? (0, import_react56.createElement)(PinMark) : null,
     wide ? (0, import_react56.createElement)(
       "span",
@@ -20810,7 +20888,7 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
     !navigation && wide && unread && !active ? (0, import_react56.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !navigation && !wide && !active && (alert || unread) ? (0, import_react56.createElement)("span", { className: `bt-dot${alert ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
   );
 }
-function RoomRow({ room: room2, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, wide, marked, navigation, selectedId, details, showHidden }) {
+function RoomRow({ room: room2, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, wide, marked, navigation, selectedId, details: details2, showHidden }) {
   const id = room2.id;
   const sessionId = room2.sessionId ?? id;
   const fallback = useSessions((list) => previewOf(list, sessionId));
@@ -20821,12 +20899,15 @@ function RoomRow({ room: room2, roster, actions, useSessions, useSessionStatus, 
   const taskNews = navigation && actions.taskUnread?.(id);
   useMarkedUnread(id, active, marked, actions);
   const approval = useApproval(useWork, (entry) => entry.roomId === id);
-  const members = workKeys(useGroupWork(useWork, (rooms) => (rooms[id] ?? []).filter((entry) => entry.botId !== void 0).map((entry) => ({ id: entry.botId, ...doingOf(entry) }))));
+  const turns = workKeys(useGroupWork(useWork, (rooms) => (rooms[id] ?? []).map((entry) => ({ id: entry.botId, ...doingOf(entry) }))));
+  const members = turns.filter((entry) => entry.id !== void 0);
+  const approvals = workKeys(useWork ? useWork((work) => JSON.stringify((work.approvals ?? []).filter((item) => item.roomId === id).map((item) => ({ botId: item.botId, roomId: item.roomId })))) : "[]");
+  const executing = navigation === true && roomExecuting(turns, approvals, id);
   const first = roster.byId[members[0]?.id];
   const workingLine = first ? workLine(first.name, members[0], members.length - 1) : null;
   if (room2.hidden && !active && !showHidden) return null;
   const pinned = room2.pinned === true;
-  const label3 = [room2.name, pinned ? t("Pinned") : "", members.length > 0 ? t("Working") : "", approval ? t("Waiting for your approval") : "", taskNews ? t("Unread tasks") : "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
+  const label3 = [room2.name, pinned ? t("Pinned") : "", navigation ? executing ? t("Executing") : "" : members.length > 0 ? t("Working") : "", approval ? t("Waiting for your approval") : "", taskNews ? t("Unread tasks") : "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
   return (0, import_react56.createElement)(
     "button",
     {
@@ -20834,7 +20915,7 @@ function RoomRow({ room: room2, roster, actions, useSessions, useSessionStatus, 
       className: "bt-row",
       "aria-label": label3,
       "aria-current": active ? "page" : void 0,
-      "aria-expanded": navigation && active ? details === id : void 0,
+      "aria-expanded": navigation && active ? details2 === id : void 0,
       "data-room-id": id,
       title: wide ? void 0 : room2.name,
       onMouseEnter: wide ? nameIfCut : void 0,
@@ -20844,7 +20925,7 @@ function RoomRow({ room: room2, roster, actions, useSessions, useSessionStatus, 
         actions.openMenu({ kind: "room", id, x: scopedPoint(event).x, y: scopedPoint(event).y });
       }
     },
-    navigation ? (0, import_react56.createElement)(NavigationAvatar, { unread, taskNews, active }, (0, import_react56.createElement)(RoomAvatar, { room: room2, roster, size: 22 })) : (0, import_react56.createElement)(RoomAvatar, { room: room2, roster, size: wide ? 36 : 44 }),
+    navigation ? (0, import_react56.createElement)(NavigationAvatar, { unread, taskNews, active, executing }, (0, import_react56.createElement)(RoomAvatar, { room: room2, roster, size: 22 })) : (0, import_react56.createElement)(RoomAvatar, { room: room2, roster, size: wide ? 36 : 44 }),
     pinned && !wide ? (0, import_react56.createElement)(PinMark) : null,
     wide ? (0, import_react56.createElement)(
       "span",
@@ -21047,7 +21128,7 @@ function TeamSidebar(props) {
   const listRef = (0, import_react56.useRef)(null);
   const roster = useRoster((value) => value);
   const markedUnread = useUi((value) => value.unread);
-  const details = useUi((value) => value.details);
+  const details2 = useUi((value) => value.details);
   const uiNow = useUi((value) => value);
   props.useRegistry((value) => value);
   const frameSnap = props.useFrame ? props.useFrame((value) => value) : { viewport: typeof scopedWindow === "undefined" ? 0 : scopedWindow.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 };
@@ -21255,7 +21336,7 @@ function TeamSidebar(props) {
     openAgentSession: (id) => navigate(actions.openAgentSession, id),
     newAgentSession: (id) => navigate(actions.newAgentSession, id)
   };
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent, navigation, selectedId: props.selectedId, details, showHidden: props.showHidden };
+  const rowProps = { roster, actions: rowActions, useSessions, useUi, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent, navigation, selectedId: props.selectedId, details: details2, showHidden: props.showHidden };
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === " " || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable]")) return;
@@ -22043,14 +22124,14 @@ function watchDeletedSubjects(team) {
     const selected = team.shown.getSnapshot();
     const move = removed(selected);
     team.ui.set((state) => {
-      const details = removed(state.details);
+      const details2 = removed(state.details);
       const memory = removed(state.memory);
       const settings = removed(state.settings?.id);
       const menu = removed(state.menu?.id);
-      if (!details && !memory && !settings && !menu) return state;
+      if (!details2 && !memory && !settings && !menu) return state;
       return {
         ...state,
-        ...details ? { details: null, view: "details", side: null, renaming: false, tab: null } : {},
+        ...details2 ? { details: null, view: "details", side: null, renaming: false, tab: null } : {},
         ...memory ? { memory: null } : {},
         ...settings ? { settings: { ...state.settings, id: null } } : {},
         ...menu ? { menu: null } : {}
@@ -22328,11 +22409,24 @@ function conversationTasks(roster, sessionId, inputs = indexTaskInputs(roster)) 
     tasks: [...active.map((task) => entry("todo", task, "tasks")), ...legacy.map((task) => entry("legacy", task, "tasks"))].sort(sort)
   };
 }
+function sourceTask(view, taskId, group) {
+  return [...view.tasks, ...view.plans].find((entry) => {
+    if (entry.record.id !== taskId && !entry.related.some((task2) => task2.id === taskId)) return false;
+    const task = entry.record;
+    if (entry.kind === "todo") return group ? task.roomId === view.target : !task.roomId && task.botId === view.target;
+    if (entry.kind !== "legacy") return false;
+    return group || !entry.originGroup && !task.roomIds?.length && !task.work?.some((work) => work.room || work.fromRoom);
+  });
+}
 
 // src/client/mek/tasks.jsx
 var import_react59 = __toESM(require("react"), 1);
 var label = (en, zh) => language().startsWith("zh") ? zh : en;
 var states = {
+  pending: ["To do", "待办"],
+  waiting: ["Waiting for prerequisites", "等待前置任务"],
+  paused: ["Paused", "已暂停"],
+  final_review: ["Final review", "待总验收"],
   running: ["Working", "处理中"],
   queued: ["Queued", "等待执行"],
   needs_decision: ["Owner deciding", "负责人处理中"],
@@ -22396,34 +22490,249 @@ var reviewLabel = (action) => ({
   report: label("Add report", "补报告"),
   accept: label("Accept", "验收"),
   retry: label("Resolve blocker", "处理阻塞"),
-  revise: label("Send back", "退回"),
   archive: label("Archive task", "归档任务")
 })[action];
-function TaskReviewForm({ action, initialSummary = "", initialEvidence = "", criteria = [], submit, close }) {
-  const [busy, setBusy] = (0, import_react59.useState)(false);
+var drafts = /* @__PURE__ */ new WeakMap();
+function taskDraft(team, ...scope) {
+  if (!team) return;
+  const key = JSON.stringify(scope);
+  return {
+    read: () => drafts.get(team)?.get(key),
+    write(value) {
+      if (!drafts.has(team)) drafts.set(team, /* @__PURE__ */ new Map());
+      const fields = drafts.get(team);
+      fields.delete(key);
+      fields.set(key, value);
+      if (fields.size > 32) fields.delete(fields.keys().next().value);
+    },
+    clear: () => drafts.get(team)?.delete(key)
+  };
+}
+function CancelConfirmation({ task, busy, cancel, unfinished, back }) {
   const [error, setError] = (0, import_react59.useState)("");
-  const save = async (event) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
+  const sending = (0, import_react59.useRef)(false);
+  const confirm = async () => {
+    if (busy || sending.current) return;
+    sending.current = true;
+    setError("");
+    try {
+      await cancel();
+      back();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      sending.current = false;
+    }
+  };
+  return /* @__PURE__ */ import_react59.default.createElement("section", { className: "mek-cancel-confirm", role: "group", "aria-label": label("Cancel entire task", "取消整个任务") }, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Cancel “", "确定取消「"), task.title ?? task.summary, label("”?", "」？")), /* @__PURE__ */ import_react59.default.createElement("p", null, unfinished === void 0 ? label("This cancels the task and all unfinished assignments.", "将取消主任务及所有未结束的分派。") : unfinished ? label(`This cancels the task and ${unfinished} unfinished subtasks.`, `将取消主任务及 ${unfinished} 个未结束的子任务。`) : label("Only this task will be cancelled.", "仅取消当前任务。"), label(" Actions already taken cannot be undone.", "已经执行的操作无法撤回。")), error && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", autoFocus: true, disabled: busy, onClick: back }, label("Keep task", "保留任务")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", "data-danger": "", disabled: busy, onClick: confirm }, label("Confirm cancellation", "确认取消任务"))));
+}
+function CancelTask({ task, busy, cancel, unfinished }) {
+  const [confirming, setConfirming] = (0, import_react59.useState)(false);
+  const more = (0, import_react59.useRef)(null);
+  const back = () => {
+    if (busy) return;
+    setConfirming(false);
+    more.current?.focus();
+  };
+  return /* @__PURE__ */ import_react59.default.createElement(
+    "details",
+    {
+      className: "mek-task-options",
+      onToggle: (event) => {
+        if (!event.currentTarget.open) back();
+      },
+      onKeyDown: (event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (confirming) back();
+        else event.currentTarget.open = false;
+      }
+    },
+    /* @__PURE__ */ import_react59.default.createElement("summary", { ref: more }, label("More actions", "更多操作")),
+    !confirming ? /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => setConfirming(true) }, label("Cancel entire task", "取消整个任务")) : /* @__PURE__ */ import_react59.default.createElement(CancelConfirmation, { task, busy, cancel, unfinished, back })
+  );
+}
+var reviewChildren = (roster, id) => (roster.todos ?? []).filter((child) => child.parentId === id).sort((a, b) => a.id.localeCompare(b.id));
+var todoVersion = (task) => [task.id, task.revision, task.workId, task.assignment?.resultAt, task.status];
+var todoRef = (task) => ({
+  id: task.id,
+  revision: task.revision,
+  ...task.workId && { workId: task.workId },
+  ...task.assignment?.resultAt && { resultAt: task.assignment.resultAt }
+});
+function ReviewResult({ item, title, ctx }) {
+  const report = item.report ?? item.acceptance;
+  const summary = report?.summary ?? item.result;
+  if (!summary && !report?.evidence && !report?.artifacts?.length) return null;
+  return /* @__PURE__ */ import_react59.default.createElement("section", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, title), summary && /* @__PURE__ */ import_react59.default.createElement("p", null, summary), report?.evidence && report.evidence !== summary && /* @__PURE__ */ import_react59.default.createElement("p", { className: "mek-review-evidence" }, report.evidence), report?.artifacts?.length > 0 && /* @__PURE__ */ import_react59.default.createElement(Artifacts, { values: report.artifacts, sessionId: report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId, ctx }));
+}
+function ReviewDialog({ team, task, isTodo, close, ctx }) {
+  const roster = team.hooks.useRoster((value) => value);
+  const [children] = (0, import_react59.useState)(() => isTodo ? reviewChildren(roster, task.id) : []);
+  const [detail, setDetail] = (0, import_react59.useState)(() => isTodo || task.inboxFingerprint === void 0 ? task : null);
+  const [loadError, setLoadError] = (0, import_react59.useState)("");
+  const [error, setError] = (0, import_react59.useState)("");
+  const [busy, setBusy] = (0, import_react59.useState)(false);
+  const [revising, setRevising] = (0, import_react59.useState)(false);
+  const sending = (0, import_react59.useRef)(false);
+  const dialog = (0, import_react59.useRef)(null);
+  const back = (0, import_react59.useRef)(null);
+  const version = JSON.stringify(isTodo ? [todoVersion(task), children.map(todoVersion)] : [task.id, task.updatedAt]);
+  const draft = taskDraft(team, "review", isTodo, version);
+  const [fields, setFields] = (0, import_react59.useState)(() => draft.read() ?? { target: "", feedback: "" });
+  const edit = (patch) => {
+    const next = { ...fields, ...patch };
+    setFields(next);
+    draft.write(next);
+    setError("");
+  };
+  import_react59.default.useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  (0, import_react59.useEffect)(() => {
+    if (detail) return;
+    const controller = new AbortController();
+    call("mek-task-detail", { taskId: task.id }, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setDetail(value);
+    }).catch((failure) => {
+      if (!controller.signal.aborted) setLoadError(failure.message);
+    });
+    return () => controller.abort();
+  }, [task.id, detail]);
+  const current = (isTodo ? roster.todos : roster.tasks)?.find((item) => item.id === task.id);
+  const stale = !current || current.status !== "review" || current.paused || (isTodo ? version !== JSON.stringify([todoVersion(current), reviewChildren(roster, task.id).map(todoVersion)]) : current.updatedAt !== task.updatedAt || detail && (detail.id !== task.id || detail.updatedAt !== task.updatedAt || detail.status !== "review"));
+  const warning = roster.readOnly ? label("This task is read-only.", "当前任务只读。") : stale ? label("Task changed. Reopen it to review the latest result.", "任务已更新，请重新打开验收。") : loadError;
+  const work = (detail?.work ?? []).filter((item) => ["review", "completed"].includes(item.status));
+  const targets = isTodo ? children.length ? children.filter((child) => child.status === "completed") : [task] : work.filter((item) => !item.parent && item.resultAt);
+  const selected = targets.length === 1 ? targets[0] : targets.find((item) => item.id === fields.target);
+  const blocked = busy || !detail || !!warning;
+  const leave = () => {
+    if (sending.current) return;
+    if (!revising) return close();
+    setError("");
+    setRevising(false);
+    back.current?.focus();
+  };
+  const submit = async () => {
+    const feedback = fields.feedback.trim();
+    if (sending.current || blocked || revising && (!selected || !feedback)) return;
+    sending.current = true;
     setBusy(true);
     setError("");
     try {
-      const payload = ["retry", "revise"].includes(action) ? { feedback: data.get("feedback") } : action === "archive" ? { summary: data.get("summary") } : {
-        summary: data.get("summary"),
-        evidence: data.get("evidence"),
-        checks: criteria.map((criterion, i) => ({ criterion, evidence: data.get(`criterion-${i}`), passed: true }))
-      };
-      await submit(payload);
+      if (isTodo) {
+        if (revising) await call("mek-todo-revise", { ...todoRef(selected), feedback });
+        else await call("mek-todo-accept", {
+          ...todoRef(task),
+          humanApproval: true,
+          ...children.length && { childVersions: children.map(({ id, revision }) => ({ id, revision })) }
+        });
+      } else {
+        await call("task-review", {
+          taskId: task.id,
+          updatedAt: task.updatedAt,
+          ...revising ? { action: "revise", feedback, workId: selected.id, resultAt: selected.resultAt } : { action: "accept", humanApproval: true }
+        });
+      }
+      draft.clear();
+      await team.refresh();
       close();
     } catch (failure) {
       setError(failure.message);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ import_react59.default.createElement("form", { className: "mek-task-review", onSubmit: save, "aria-label": reviewLabel(action) }, action === "archive" ? /* @__PURE__ */ import_react59.default.createElement("label", null, label("Reason for archiving", "归档原因"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "summary", required: true, rows: 3 })) : ["retry", "revise"].includes(action) ? /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, action === "retry" && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Retry this assignment after the blocker has been addressed.", "解决阻塞后，只重试这一项。")), /* @__PURE__ */ import_react59.default.createElement("label", null, action === "revise" ? label("What should the assignee revise?", "需要执行人改什么？") : label("What changed and what still needs checking", "解阻情况和剩余验证"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "feedback", required: true, rows: 3 }))) : /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("label", null, label("Outcome", "结果摘要"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "summary", required: true, rows: 3, defaultValue: initialSummary })), /* @__PURE__ */ import_react59.default.createElement("label", null, label("Reviewed evidence", "已核对的证据"), /* @__PURE__ */ import_react59.default.createElement("textarea", { name: "evidence", required: true, rows: 2, defaultValue: initialEvidence })), criteria.map((criterion, i) => /* @__PURE__ */ import_react59.default.createElement("label", { key: i }, criterion, /* @__PURE__ */ import_react59.default.createElement("textarea", { name: `criterion-${i}`, required: true, rows: 2 }))), /* @__PURE__ */ import_react59.default.createElement("label", { className: "mek-task-review-check" }, /* @__PURE__ */ import_react59.default.createElement("input", { type: "checkbox", required: true }), label("I checked the outcome and evidence", "我已核对结果和证据"))), error && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react59.default.createElement("button", { type: "submit", disabled: busy }, action === "retry" ? label("Retry assignment", "重试此项") : reviewLabel(action)), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: close }, label("Back", "返回"))));
+  return /* @__PURE__ */ import_react59.default.createElement(
+    "dialog",
+    {
+      className: "mek-review-dialog",
+      ref: dialog,
+      "aria-labelledby": "mek-review-title",
+      onCancel: (event) => {
+        event.preventDefault();
+        leave();
+      },
+      onKeyDown: (event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        leave();
+      }
+    },
+    /* @__PURE__ */ import_react59.default.createElement("header", null, /* @__PURE__ */ import_react59.default.createElement("div", null, /* @__PURE__ */ import_react59.default.createElement("small", null, [task.projectTitle, revising ? label("Send back", "打回") : label("Review delivery", "验收交付")].filter(Boolean).join(" · ")), /* @__PURE__ */ import_react59.default.createElement("h2", { id: "mek-review-title" }, task.title ?? task.summary)), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", ref: back, "aria-label": label("Close", "关闭"), disabled: busy, onClick: close }, "×")),
+    /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-review-body" }, !detail && !warning && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Loading delivery…", "正在加载交付…")), isTodo && !children.length && /* @__PURE__ */ import_react59.default.createElement(ReviewResult, { item: task.assignment ?? task, title: roster.byId[task.worker]?.name ?? label("Delivery", "交付结果"), ctx }), children.map((child) => /* @__PURE__ */ import_react59.default.createElement(ReviewResult, { key: child.id, item: child.assignment ?? child, title: child.title, ctx })), work.map((item) => /* @__PURE__ */ import_react59.default.createElement(ReviewResult, { key: item.id, item, title: item.name ?? label("Delivery", "交付结果"), ctx })), detail?.criteria?.length > 0 && /* @__PURE__ */ import_react59.default.createElement("section", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Acceptance criteria", "验收要求")), /* @__PURE__ */ import_react59.default.createElement("ol", null, detail.criteria.map((criterion, index) => /* @__PURE__ */ import_react59.default.createElement("li", { key: index }, criterion))))),
+    /* @__PURE__ */ import_react59.default.createElement("footer", null, revising && /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, targets.length > 1 && /* @__PURE__ */ import_react59.default.createElement("label", null, label("Which result needs changes?", "打回哪一项？"), /* @__PURE__ */ import_react59.default.createElement("select", { name: "target", value: fields.target, disabled: busy, onChange: (event) => edit({ target: event.target.value }) }, /* @__PURE__ */ import_react59.default.createElement("option", { value: "" }, label("Choose a result", "请选择交付项")), targets.map((item, index) => /* @__PURE__ */ import_react59.default.createElement("option", { key: item.id, value: item.id }, index + 1, ". ", isTodo ? item.title : [item.name, item.instruction ?? item.report?.summary].filter(Boolean).join(" · "))))), /* @__PURE__ */ import_react59.default.createElement("label", null, label("Reason for sending back", "打回原因"), /* @__PURE__ */ import_react59.default.createElement(
+      "textarea",
+      {
+        autoFocus: true,
+        required: true,
+        rows: 3,
+        name: "feedback",
+        value: fields.feedback,
+        disabled: busy,
+        placeholder: label("What needs to change?", "请说明需要继续修改的内容"),
+        onChange: (event) => edit({ feedback: event.target.value })
+      }
+    ))), !busy && (warning || error) && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, warning || error), /* @__PURE__ */ import_react59.default.createElement("div", null, revising ? /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: leave }, label("Back", "返回")) : targets.length > 0 && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: blocked, onClick: () => {
+      setError("");
+      setRevising(true);
+    } }, label("Send back", "打回")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", "data-primary": "", disabled: blocked || revising && (!selected || !fields.feedback.trim()), onClick: submit }, busy ? label("Submitting…", "提交中…") : revising ? label("Send back for revision", "打回并继续修改") : label("Approve", "通过"))))
+  );
 }
-function TaskCard({ task: entry, roster, team, ctx, compact: compact2 = false, onChanged, initiallyOpen }) {
+function TaskReviewForm({ action, initialSummary = "", initialEvidence = "", submit, close, draft, stale, pending }) {
+  const original = (0, import_react59.useRef)(draft).current;
+  const [fields, setFields] = (0, import_react59.useState)(() => original?.read() ?? { summary: initialSummary, evidence: initialEvidence });
+  const [checked, setChecked] = (0, import_react59.useState)(false);
+  const [busy, setBusy] = (0, import_react59.useState)(false);
+  const [error, setError] = (0, import_react59.useState)("");
+  const sending = (0, import_react59.useRef)(false);
+  const heading = (0, import_react59.useRef)(null);
+  (0, import_react59.useEffect)(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  const feedback = action === "retry";
+  const verify = action === "report";
+  const ready = feedback ? fields.feedback?.trim() : fields.summary.trim() && (!verify || fields.evidence.trim() && checked);
+  const input = (name, title, rows2 = 2) => /* @__PURE__ */ import_react59.default.createElement("label", { key: name }, title, /* @__PURE__ */ import_react59.default.createElement("textarea", { name, autoFocus: action === "archive", required: true, rows: rows2, value: fields[name] ?? "", disabled: busy, onChange: (event) => {
+    const next = { ...fields, [name]: event.target.value };
+    setFields(next);
+    original?.write(next);
+    setChecked(false);
+  } }));
+  const save = async (event) => {
+    event.preventDefault();
+    if (!ready || pending || sending.current || stale) return;
+    setBusy(true);
+    sending.current = true;
+    setError("");
+    try {
+      await submit(feedback ? { feedback: fields.feedback.trim() } : {
+        summary: fields.summary.trim(),
+        ...verify && { evidence: fields.evidence.trim() }
+      });
+      original?.clear();
+      close();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ import_react59.default.createElement("form", { className: "mek-task-review", onSubmit: save, "aria-label": reviewLabel(action), onKeyDown: (event) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!sending.current) close();
+  } }, action !== "archive" && /* @__PURE__ */ import_react59.default.createElement("strong", { ref: heading, tabIndex: -1 }, reviewLabel(action)), action === "archive" ? input("summary", label("Reason for archiving", "归档原因"), 3) : feedback ? /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, action === "retry" && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Retry this assignment after the blocker has been addressed.", "解决阻塞后，只重试这一项。")), input("feedback", label("What changed and what still needs checking", "解阻情况和剩余验证"), 3)) : /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, input("summary", label("Outcome", "结果摘要")), input("evidence", label("Reviewed evidence", "已核对的证据")), /* @__PURE__ */ import_react59.default.createElement("label", { className: "mek-task-review-check" }, /* @__PURE__ */ import_react59.default.createElement("input", { type: "checkbox", required: true, disabled: busy, checked, onChange: (event) => setChecked(event.target.checked) }), label("I checked the outcome and evidence", "我已核对结果和证据"))), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-review-footer" }, stale && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, label("The task changed. Go back and review the latest details.", "任务已更新，请返回详情核对最新内容。")), error && /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: close }, label("Back to details", "返回详情")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "submit", "data-primary": "", disabled: busy || pending || stale || !ready }, action === "retry" ? label("Retry assignment", "重试此项") : reviewLabel(action)))));
+}
+function TaskCard({ task: entry, roster, team, ctx, sheet, onChanged, initiallyOpen }) {
   const [busy, setBusy] = (0, import_react59.useState)(false);
   const [review, setReview] = (0, import_react59.useState)(null);
   const [expanded, setExpanded] = (0, import_react59.useState)(initiallyOpen === true);
@@ -22446,8 +22755,7 @@ function TaskCard({ task: entry, roster, team, ctx, compact: compact2 = false, o
   }, [summary, expanded, id, inboxFingerprint, updatedAt, retry]);
   const closed = isEnded(task);
   const openReview = (action, work) => setReview({ action, work, updatedAt: task.updatedAt });
-  const submit = async (values) => {
-    const { action, work, updatedAt: updatedAt2 } = review;
+  const submit = async (values, { action, work, updatedAt: updatedAt2 } = review) => {
     await call("task-review", { ...values, action, taskId: task.id, updatedAt: updatedAt2, workId: work?.id, resultAt: work?.resultAt });
     await team.refresh();
     onChanged?.(task.id);
@@ -22458,13 +22766,38 @@ function TaskCard({ task: entry, roster, team, ctx, compact: compact2 = false, o
       await call("task-cancel", { taskId });
       await team.refresh();
       onChanged?.(taskId);
-    } catch (error) {
-      team.actions.reportError(error, "task-cancel");
     } finally {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ import_react59.default.createElement("details", { className: "mek-task", open: initiallyOpen, "data-task-state": task.status, onToggle: (event) => setExpanded(event.currentTarget.open) }, /* @__PURE__ */ import_react59.default.createElement("summary", null, /* @__PURE__ */ import_react59.default.createElement("span", { className: compact2 ? "mek-task-title" : void 0 }, compact2 ? task.title ?? task.summary : label("Team task", "团队任务")), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(task.status)), !compact2 && /* @__PURE__ */ import_react59.default.createElement("span", { className: "mek-task-preview" }, task.title ?? task.summary)), summary && task === entry ? expanded && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, failure ? /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, failure, " ", /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => retryLoad((value) => value + 1) }, label("Try again", "重试"))) : /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Loading task details…", "正在加载任务详情…"))) : /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, task.archiveReason && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Reason for archiving: ", "归档原因："), task.archiveReason), (task.blockers ?? []).filter((item) => item.kind !== "criteria").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: `${item.kind}:${item.id}`, className: "mek-task-blocker", "data-kind": item.kind, role: "status" }, blockerLabel(item))), task.status === "needs_report" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Use the returned result and evidence to add a report.", "根据已返回的结果和证据补报告。")), task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("The results are ready for the owner to review and accept. The task is not still executing.", "结果已返回，等待负责人检查证据并验收。")), (task.work ?? []).filter((item) => item.status !== "superseded").map((item) => /* @__PURE__ */ import_react59.default.createElement("div", { key: item.id, className: "mek-task-step" }, /* @__PURE__ */ import_react59.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(item.status)), item.status === "abandoned" && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.lateResultAt && /* @__PURE__ */ import_react59.default.createElement("p", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Late result", "迟到结果")), /* @__PURE__ */ import_react59.default.createElement("br", null), item.lateResult), item.report && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement("p", null, item.report.summary, /* @__PURE__ */ import_react59.default.createElement("br", null), item.report.evidence), item.status !== "abandoned" && !item.report && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.report?.artifacts?.length > 0 && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement(Artifacts, { values: item.report.artifacts, sessionId: item.report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId ?? roster.byId[item.to]?.sessionId ?? item.to, ctx }), !roster.readOnly && !closed && !review && item.status === "needs_report" && item.resultAt && item.result?.trim() && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("report", item) }, reviewLabel("report")), !roster.readOnly && !closed && !review && ["blocked", "failed"].includes(item.status) && !task.work?.some((parent) => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("retry", item) }, reviewLabel("retry")))), (task.decisions ?? []).filter((item) => item.status === "open").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: item.id }, label("Question being handled by the owner: ", "负责人正在处理的问题："), item.question)), task.deliveries?.some((item) => item.status === "uncertain") && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("A delivery is being reconciled. The task has not been repeated.", "消息送达情况待核对，未重复执行任务。")), review && !closed && /* @__PURE__ */ import_react59.default.createElement(TaskReviewForm, { key: `${review.action}:${review.work?.id ?? task.id}`, action: review.action, initialSummary: review.action === "report" ? review.work.report?.summary ?? review.work.result : "", initialEvidence: review.action === "report" ? review.work.report?.evidence : "", criteria: review.action === "accept" ? task.criteria : void 0, submit, close: () => setReview(null) }), !roster.readOnly && !closed && !review && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("accept") }, reviewLabel("accept")), task.canArchive && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => openReview("archive") }, reviewLabel("archive")), /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => cancel(task.id) }, label("Cancel task", "取消任务")))));
+  const Container = sheet ? "article" : "details";
+  return /* @__PURE__ */ import_react59.default.createElement(Container, { className: "mek-task", ...!sheet && { open: initiallyOpen, onToggle: (event) => setExpanded(event.currentTarget.open) }, "data-task-state": task.status }, sheet ? sheet({
+    task,
+    busy,
+    cancel: () => cancel(task.id),
+    loading: summary && task === entry,
+    pending: !!review,
+    archive: async (values) => {
+      setBusy(true);
+      try {
+        await submit(values, { action: "archive", updatedAt: task.updatedAt });
+      } finally {
+        setBusy(false);
+      }
+    }
+  }) : /* @__PURE__ */ import_react59.default.createElement("summary", null, /* @__PURE__ */ import_react59.default.createElement("span", null, label("Team task", "团队任务")), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(task.status)), /* @__PURE__ */ import_react59.default.createElement("span", { className: "mek-task-preview" }, task.title ?? task.summary)), summary && task === entry ? expanded && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, failure ? /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, failure, " ", /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => retryLoad((value) => value + 1) }, label("Try again", "重试"))) : /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Loading task details…", "正在加载任务详情…"))) : /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-task-body" }, task.archiveReason && /* @__PURE__ */ import_react59.default.createElement("p", null, label("Reason for archiving: ", "归档原因："), task.archiveReason), (task.blockers ?? []).filter((item) => item.kind !== "criteria" && !(sheet && (item.kind === "unaccepted" && task.status === "review" || item.kind === "missing_report" && task.status === "needs_report"))).map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: `${item.kind}:${item.id}`, className: "mek-task-blocker", "data-kind": item.kind, role: "status" }, blockerLabel(item))), task.status === "needs_report" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Use the returned result and evidence to add a report.", "根据已返回的结果和证据补报告。")), task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("The results are ready for the owner to review and accept. The task is not still executing.", "结果已返回，等待负责人检查证据并验收。")), (task.work ?? []).filter((item) => item.status !== "superseded").map((item) => /* @__PURE__ */ import_react59.default.createElement("div", { key: item.id, className: "mek-task-step" }, /* @__PURE__ */ import_react59.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react59.default.createElement("span", null, taskStatus(item.status)), item.status === "abandoned" && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.repeatedOutcome && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("Consecutive attempts have not added evidence. Check the result before retrying.", "连续返工未增加证据，请先核对已有结果。")), item.repeatedOutcome && item.status === "review" && !closed && !review && !roster.readOnly && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("retry", item) }, label("Change approach", "更换方案")), item.lateResultAt && /* @__PURE__ */ import_react59.default.createElement("p", null, /* @__PURE__ */ import_react59.default.createElement("strong", null, label("Late result", "迟到结果")), /* @__PURE__ */ import_react59.default.createElement("br", null), item.lateResult), item.report && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement("p", null, item.report.summary, /* @__PURE__ */ import_react59.default.createElement("br", null), item.report.evidence), item.status !== "abandoned" && !item.report && item.result && /* @__PURE__ */ import_react59.default.createElement("p", null, item.result), item.report?.artifacts?.length > 0 && (item.status !== "abandoned" || item.lateResultAt) && /* @__PURE__ */ import_react59.default.createElement(Artifacts, { values: item.report.artifacts, sessionId: item.report.sourceSessionId ?? item.sourceSessionId ?? item.sessionId ?? roster.byId[item.to]?.sessionId ?? item.to, ctx }), !roster.readOnly && !closed && !review && item.status === "needs_report" && item.resultAt && item.result?.trim() && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("report", item) }, reviewLabel("report")), !roster.readOnly && !closed && !review && ["blocked", "failed"].includes(item.status) && !task.work?.some((parent) => parent.id === item.groupRoot && parent.id !== item.id && parent.resultAt) && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", onClick: () => openReview("retry", item) }, reviewLabel("retry")))), (task.decisions ?? []).filter((item) => item.status === "open").map((item) => /* @__PURE__ */ import_react59.default.createElement("p", { key: item.id }, label("Question being handled by the owner: ", "负责人正在处理的问题："), item.question)), sheet && task.workDir && /* @__PURE__ */ import_react59.default.createElement("details", { className: "mek-task-execution" }, /* @__PURE__ */ import_react59.default.createElement("summary", null, label("Execution details", "执行信息")), /* @__PURE__ */ import_react59.default.createElement("p", null, label("Current working directory", "当前工作目录"), " · ", task.workDir)), task.deliveries?.some((item) => item.status === "uncertain") && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, label("A delivery is being reconciled. The task has not been repeated.", "消息送达情况待核对，未重复执行任务。")), review && !closed && !roster.readOnly && /* @__PURE__ */ import_react59.default.createElement(
+    TaskReviewForm,
+    {
+      action: review.action,
+      draft: taskDraft(team, "legacy", task.id, review.updatedAt, review.action, review.work?.id, review.work?.resultAt),
+      stale: task.updatedAt !== review.updatedAt,
+      pending: busy,
+      initialSummary: review.action === "report" ? review.work.report?.summary ?? review.work.result : "",
+      initialEvidence: review.action === "report" ? review.work.report?.evidence : "",
+      submit,
+      close: () => setReview(null)
+    }
+  ), !roster.readOnly && !closed && !review && /* @__PURE__ */ import_react59.default.createElement("div", { className: "mek-todo-actions" }, task.status === "review" && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", "data-primary": "", disabled: busy, "aria-haspopup": "dialog", onClick: () => team.actions.openReview(task, false) }, reviewLabel("accept")), !sheet && task.canArchive && /* @__PURE__ */ import_react59.default.createElement("button", { type: "button", disabled: busy, onClick: () => openReview("archive") }, reviewLabel("archive")), !sheet && /* @__PURE__ */ import_react59.default.createElement(CancelTask, { key: task.updatedAt, task, busy, cancel: () => cancel(task.id) }))));
 }
 function TaskProgress({ team, sessionId, ctx, all = false }) {
   const roster = team.hooks.useRoster((value) => value);
@@ -22610,6 +22943,12 @@ function BotSelect({ roster, value, onChange, label: label3 = copy2("Bot", "Bot"
 function Check({ children, checked, onChange, disabled }) {
   return /* @__PURE__ */ import_react61.default.createElement("label", { className: "mek-check" }, /* @__PURE__ */ import_react61.default.createElement("input", { type: "checkbox", checked: Boolean(checked), disabled, onChange: (event) => onChange(event.target.checked) }), children);
 }
+function Outcomes({ advisor }) {
+  if (!advisor) return /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("No outcome data available.", "暂无成效数据。"));
+  const { members, usage, delivery } = advisor;
+  const tokens = usage.knownTokens.toLocaleString();
+  return /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h2", null, copy2("Delivery outcomes", "交付成效")), /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("First pass counts accepted assignments without revisions. Rework includes open assignments. Counts can overlap.", "首轮通过只统计未经返工就已验收的执行任务。返工包含尚未结束的任务，与其他列可能重叠。")), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-outcomes" }, /* @__PURE__ */ import_react61.default.createElement("table", null, /* @__PURE__ */ import_react61.default.createElement("thead", null, /* @__PURE__ */ import_react61.default.createElement("tr", null, /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("Member", "成员")), /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("Accepted", "已验收")), /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("First pass", "首轮通过")), /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("Reworked", "返工")), /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("Active", "活跃")), /* @__PURE__ */ import_react61.default.createElement("th", { scope: "col" }, copy2("Blocked", "受阻")))), /* @__PURE__ */ import_react61.default.createElement("tbody", null, members.map((member) => /* @__PURE__ */ import_react61.default.createElement("tr", { key: member.id }, /* @__PURE__ */ import_react61.default.createElement("th", { scope: "row" }, member.name), /* @__PURE__ */ import_react61.default.createElement("td", null, member.completed), /* @__PURE__ */ import_react61.default.createElement("td", null, member.firstPass), /* @__PURE__ */ import_react61.default.createElement("td", null, member.revised), /* @__PURE__ */ import_react61.default.createElement("td", null, member.active), /* @__PURE__ */ import_react61.default.createElement("td", null, member.blocked)))))), members.filter((item) => item.held || item.stale).map((item) => /* @__PURE__ */ import_react61.default.createElement("p", { key: item.id }, item.name, " · ", copy2("Resources held", "占用资源"), " ", item.held, " · ", copy2("Stale leases", "过期占用"), " ", item.stale)), delivery?.accepted > 0 && /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h3", null, copy2("Accepted tasks", "已验收主任务"), " · ", delivery.accepted), delivery.timed > 0 && /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Median time to acceptance, including waits", "从创建到验收的中位耗时，含等待"), " · ", Math.ceil(delivery.medianMs / 6e4).toLocaleString(), " ", copy2("min", "分钟"), " · ", delivery.timed, " ", copy2("tasks", "项")), delivery.metered > 0 && /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Mean tokens per fully metered accepted task", "计量完整的已验收任务平均用量"), " · ", delivery.meanTokens.toLocaleString(), " tokens · ", delivery.metered, " ", copy2("tasks", "项"))), /* @__PURE__ */ import_react61.default.createElement("h3", null, copy2("Usage by root task", "主任务用量")), usage.tasks ? /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("strong", null, usage.calls ? (usage.unknown ? copy2("Known subtotal", "已知小计") : copy2("Total", "合计")) + " " + tokens + " tokens" : copy2("Usage unknown", "用量未知")), /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Fully metered", "计量完整"), " ", usage.measured, " / ", usage.tasks, " · ", copy2("Incomplete or missing", "不完整或未知"), " ", usage.unknown), /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Each root task is counted once across all members. Missing usage is excluded.", "多人协作时每个主任务只统计一次，缺失的用量不计入小计。"))) : /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("No root tasks yet.", "还没有主任务。")));
+}
 function TeamActivity({ roster, mutate }) {
   const view = roster.mekTeam ?? {};
   const config = view.config ?? {};
@@ -22634,6 +22973,29 @@ function TeamActivity({ roster, mutate }) {
   };
   return /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h2", null, copy2("Team activity", "团队近况")), /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Routine updates are recorded quietly. Important blockers and decisions reach the chief; direct conversations keep their original owner.", "普通进展安静记录，重要阻塞和决策会送达主助理。直接对话仍由原 Bot 负责。")), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, /* @__PURE__ */ import_react61.default.createElement(BotSelect, { roster, label: copy2("Chief for team updates", "接收团队近况的主助理"), value: config.supervisorBotId, blank: true, onChange: (supervisorBotId) => mutate("mek-team-config", { supervisorBotId }) }), /* @__PURE__ */ import_react61.default.createElement(Check, { checked: config.sharing === "summary", onChange: (sharing) => mutate("mek-team-config", { sharing: sharing ? "summary" : "off" }) }, copy2("Share authorized task summaries", "共享已授权的任务摘要")), /* @__PURE__ */ import_react61.default.createElement(Check, { checked: config.notifications, onChange: (notifications) => mutate("mek-team-config", { notifications }) }, copy2("Notify the chief of important events", "重要事项通知主助理"))), /* @__PURE__ */ import_react61.default.createElement("details", null, /* @__PURE__ */ import_react61.default.createElement("summary", null, copy2("Department sharing", "部门共享范围")), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, roster.bots.map((item) => /* @__PURE__ */ import_react61.default.createElement(Check, { key: item.id, checked: config.botSharing?.[item.id] !== false, onChange: (allowed2) => mutate("mek-team-config", { botSharing: { ...config.botSharing, [item.id]: allowed2 } }) }, item.name)))), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, /* @__PURE__ */ import_react61.default.createElement("select", { "aria-label": copy2("Filter department", "筛选部门"), value: bot, onChange: (event) => setBot(event.target.value) }, /* @__PURE__ */ import_react61.default.createElement("option", { value: "" }, copy2("All departments", "全部部门")), roster.bots.map((item) => /* @__PURE__ */ import_react61.default.createElement("option", { key: item.id, value: item.id }, item.name))), /* @__PURE__ */ import_react61.default.createElement(Check, { checked: onlyAttention, onChange: setOnlyAttention }, copy2("Unread important events", "未读重要事项")), /* @__PURE__ */ import_react61.default.createElement("button", { onClick: () => mutate("mek-activity-read", { ids: events.filter((item) => !item.readAt).map((item) => item.id) }), disabled: !events.some((item) => !item.readAt) }, copy2("Mark visible as read", "当前列表标为已读"))), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-event-list" }, events.map((event) => /* @__PURE__ */ import_react61.default.createElement("article", { key: event.id, className: "mek-event", "data-attention": event.attention && !event.readAt || void 0 }, /* @__PURE__ */ import_react61.default.createElement("div", null, /* @__PURE__ */ import_react61.default.createElement("strong", null, event.botName), /* @__PURE__ */ import_react61.default.createElement("span", null, taskStatus(event.status)), /* @__PURE__ */ import_react61.default.createElement("time", null, when3(event.at)), event.handledAt && /* @__PURE__ */ import_react61.default.createElement("span", null, copy2("Handled by chief", "主助理已处理"))), /* @__PURE__ */ import_react61.default.createElement("p", null, event.summary), !event.readAt && /* @__PURE__ */ import_react61.default.createElement("button", { onClick: () => mutate("mek-activity-read", { ids: [event.id] }) }, copy2("Mark read", "标为已读"))))), !events.length && /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("No activity matches this view.", "当前没有符合条件的近况。")), (view.events?.length ?? 0) >= 100 && /* @__PURE__ */ import_react61.default.createElement("button", { disabled: loading, onClick: () => void more() }, copy2("Load earlier activity", "加载更早近况")), failure && /* @__PURE__ */ import_react61.default.createElement("p", { role: "alert" }, failure));
 }
+function policyRows(roster) {
+  const ledger = new Map((roster.tasks ?? []).map((task) => [task.id, task]));
+  const plans = new Map((roster.todos ?? []).filter((todo) => todo.executionId).map((todo) => [todo.executionId, todo]));
+  return (roster.mekTeam?.policies?.tasks ?? []).map((policy) => {
+    const task = ledger.get(policy.taskId);
+    const plan = plans.get(policy.taskId);
+    const title = [plan?.title, task?.title, task?.goal, task?.summary].find((value) => typeof value === "string" && value.trim() && value.trim() !== policy.taskId);
+    const person = roster.byId[plan?.worker ?? task?.owner ?? policy.owner];
+    return {
+      ...policy,
+      title: title?.trim() || copy2("Earlier task", "历史任务"),
+      project: plan?.projectTitle,
+      person: person?.name,
+      status: plan?.status ?? task?.status
+    };
+  });
+}
+function policyUsage(task) {
+  const { calls, total } = task.usage ?? {};
+  if (!Number.isSafeInteger(calls) || calls < 1 || !Number.isFinite(total) || total < 0 || !total && task.usageComplete !== true) return copy2("Usage unknown", "用量未知");
+  const label3 = task.usageComplete === true ? copy2("Total", "合计") : copy2("Known subtotal", "已知小计");
+  return label3 + " " + total.toLocaleString() + " tokens";
+}
 function Policies({ roster, mutate }) {
   const policies = roster.mekTeam?.policies ?? {};
   const [botId, setBotId] = (0, import_react61.useState)(roster.bots[0]?.id ?? "");
@@ -22649,7 +23011,7 @@ function Policies({ roster, mutate }) {
   return /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h2", null, copy2("Assistant behavior", "助手行为")), /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Choose the role policy independently of the host coding tools. Host permissions still apply.", "为助手选择工作方式，独立于主机的编程工具。主机权限仍然生效。")), /* @__PURE__ */ import_react61.default.createElement("form", { onSubmit: (event) => {
     event.preventDefault();
     mutate("mek-policy-set", { botId, mode, instructions, denyTools: array(denied) });
-  } }, /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, /* @__PURE__ */ import_react61.default.createElement(BotSelect, { roster, value: botId, onChange: setBotId }), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Mode", "工作方式"), /* @__PURE__ */ import_react61.default.createElement("select", { value: mode, onChange: (event) => setMode(event.target.value) }, /* @__PURE__ */ import_react61.default.createElement("option", { value: "general" }, copy2("General assistant", "通用助理")), /* @__PURE__ */ import_react61.default.createElement("option", { value: "coding" }, copy2("Coding specialist", "编程专家")), /* @__PURE__ */ import_react61.default.createElement("option", { value: "custom" }, copy2("Custom", "自定义"))))), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Additional instructions", "补充要求"), /* @__PURE__ */ import_react61.default.createElement("textarea", { value: instructions, onChange: (event) => setInstructions(event.target.value), maxLength: 12e3, rows: 5 })), /* @__PURE__ */ import_react61.default.createElement("details", null, /* @__PURE__ */ import_react61.default.createElement("summary", null, copy2("Restricted tools", "禁用工具")), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Exact tool names, one per line", "每行一个完整工具名"), /* @__PURE__ */ import_react61.default.createElement("textarea", { value: denied, onChange: (event) => setDenied(event.target.value), rows: 3 }))), /* @__PURE__ */ import_react61.default.createElement("button", { disabled: !botId, type: "submit" }, copy2("Save behavior", "保存行为"))), /* @__PURE__ */ import_react61.default.createElement("h3", null, copy2("Task limits and resource use", "任务限额与资源占用")), (policies.tasks ?? []).map((task) => /* @__PURE__ */ import_react61.default.createElement(TaskLimits, { key: task.taskId, task: { ...task, title: roster.tasks?.find((item) => item.id === task.taskId)?.summary }, mutate })), !policies.tasks?.length && /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Limits appear here when a task is registered.", "登记任务后可在这里设置限额。")), (policies.resources ?? []).map((resource) => /* @__PURE__ */ import_react61.default.createElement(ResourceLease, { key: resource.id, resource, roster, mutate })));
+  } }, /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, /* @__PURE__ */ import_react61.default.createElement(BotSelect, { roster, value: botId, onChange: setBotId }), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Mode", "工作方式"), /* @__PURE__ */ import_react61.default.createElement("select", { value: mode, onChange: (event) => setMode(event.target.value) }, /* @__PURE__ */ import_react61.default.createElement("option", { value: "general" }, copy2("General assistant", "通用助理")), /* @__PURE__ */ import_react61.default.createElement("option", { value: "coding" }, copy2("Coding specialist", "编程专家")), /* @__PURE__ */ import_react61.default.createElement("option", { value: "custom" }, copy2("Custom", "自定义"))))), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Additional instructions", "补充要求"), /* @__PURE__ */ import_react61.default.createElement("textarea", { value: instructions, onChange: (event) => setInstructions(event.target.value), maxLength: 12e3, rows: 5 })), /* @__PURE__ */ import_react61.default.createElement("details", null, /* @__PURE__ */ import_react61.default.createElement("summary", null, copy2("Restricted tools", "禁用工具")), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Exact tool names, one per line", "每行一个完整工具名"), /* @__PURE__ */ import_react61.default.createElement("textarea", { value: denied, onChange: (event) => setDenied(event.target.value), rows: 3 }))), /* @__PURE__ */ import_react61.default.createElement("button", { disabled: !botId, type: "submit" }, copy2("Save behavior", "保存行为"))), /* @__PURE__ */ import_react61.default.createElement("h3", null, copy2("Task limits", "任务限额")), policyRows(roster).map((task) => /* @__PURE__ */ import_react61.default.createElement(TaskLimits, { key: task.taskId, task, mutate })), !policies.tasks?.length && /* @__PURE__ */ import_react61.default.createElement("p", null, copy2("Limits appear here when a task is registered.", "登记任务后可在这里设置限额。")), Boolean(policies.resources?.length) && /* @__PURE__ */ import_react61.default.createElement("h3", null, copy2("Resource use", "资源占用")), (policies.resources ?? []).map((resource) => /* @__PURE__ */ import_react61.default.createElement(ResourceLease, { key: resource.id, resource, roster, mutate })));
 }
 function ResourceLease({ resource, roster, mutate }) {
   const [confirmed, setConfirmed] = (0, import_react61.useState)(false);
@@ -22661,7 +23023,16 @@ function TaskLimits({ task, mutate }) {
   const [tokens, setTokens] = (0, import_react61.useState)(task.limits?.maxTokens ?? "");
   const localTime = (value) => value ? new Date(value - new Date(value).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : "";
   const [deadline, setDeadline] = (0, import_react61.useState)(localTime(task.limits?.deadlineAt));
-  return /* @__PURE__ */ import_react61.default.createElement("details", { className: "mek-event" }, /* @__PURE__ */ import_react61.default.createElement("summary", null, task.title || task.taskId, " · ", copy2("Tokens used", "已用 Token"), ": ", task.usage?.total ?? 0), /* @__PURE__ */ import_react61.default.createElement("form", { onSubmit: (event) => {
+  const [copyState, setCopyState] = (0, import_react61.useState)("");
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(task.taskId);
+      setCopyState("copied");
+    } catch {
+      setCopyState("manual");
+    }
+  };
+  return /* @__PURE__ */ import_react61.default.createElement("details", { className: "mek-event mek-task-limits" }, /* @__PURE__ */ import_react61.default.createElement("summary", null, /* @__PURE__ */ import_react61.default.createElement("strong", null, task.title), /* @__PURE__ */ import_react61.default.createElement("small", null, [task.project, task.person, task.status && taskStatus(task.status), "#" + task.taskId.slice(0, 8)].filter(Boolean).join(" · ")), /* @__PURE__ */ import_react61.default.createElement("small", null, policyUsage(task))), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-policy-id" }, /* @__PURE__ */ import_react61.default.createElement("button", { type: "button", onClick: copyId }, copy2("Copy full task ID", "复制完整任务编号")), copyState === "copied" && /* @__PURE__ */ import_react61.default.createElement("span", { role: "status" }, copy2("Copied", "已复制")), copyState === "manual" && /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Select and copy the task ID", "请选中并复制任务编号"), /* @__PURE__ */ import_react61.default.createElement("input", { readOnly: true, onFocus: (event) => event.target.select(), value: task.taskId }))), /* @__PURE__ */ import_react61.default.createElement("form", { onSubmit: (event) => {
     event.preventDefault();
     mutate("mek-policy-task", { taskId: task.taskId, limits: { maxParallel: Number(parallel), maxRevisions: Number(revisions), maxTokens: tokens === "" ? null : Number(tokens), deadlineAt: deadline ? new Date(deadline).getTime() : null } });
   } }, /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-form-row" }, /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Parallel workers", "并行数"), /* @__PURE__ */ import_react61.default.createElement("input", { type: "number", min: "1", max: "32", value: parallel, onChange: (event) => setParallel(event.target.value) })), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Revision limit", "返工次数"), /* @__PURE__ */ import_react61.default.createElement("input", { type: "number", min: "0", max: "20", value: revisions, onChange: (event) => setRevisions(event.target.value) })), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Token budget (blank: unlimited)", "Token 上限（留空不限）"), /* @__PURE__ */ import_react61.default.createElement("input", { type: "number", min: "1", value: tokens, onChange: (event) => setTokens(event.target.value) })), /* @__PURE__ */ import_react61.default.createElement("label", null, copy2("Deadline (local time)", "截止时间（本地时间）"), /* @__PURE__ */ import_react61.default.createElement("input", { type: "datetime-local", value: deadline, onChange: (event) => setDeadline(event.target.value) })), /* @__PURE__ */ import_react61.default.createElement("button", { type: "submit" }, copy2("Save limits", "保存限额"))), task.blockedReason && /* @__PURE__ */ import_react61.default.createElement("p", { role: "status" }, task.blockedReason)));
@@ -22762,7 +23133,7 @@ function TeamOverview({ team, ctx, initialTab = "activity", onClose, embedded = 
       setBusy(false);
     }
   };
-  const tabs = [["activity", "Activity", "近况"], ["tasks", "Tasks", "任务"], ["knowledge", "Knowledge", "知识"], ["workflows", "Workflows", "流程"], ["policies", "Behavior", "行为"], ["browser", "Browser", "浏览器"]];
+  const tabs = [["activity", "Activity", "近况"], ["tasks", "Tasks", "任务"], ["outcomes", "Outcomes", "成效"], ["knowledge", "Knowledge", "知识"], ["workflows", "Workflows", "流程"], ["policies", "Behavior", "行为"], ["browser", "Browser", "浏览器"]];
   const notify2 = async () => {
     if (typeof Notification !== "function") {
       setError(copy2("Notifications are not supported in this browser.", "此浏览器不支持系统通知。"));
@@ -22775,29 +23146,267 @@ function TeamOverview({ team, ctx, initialTab = "activity", onClose, embedded = 
     setTab(id);
     setError("");
     setSuccess("");
-  } }, copy2(en, zh)))), /* @__PURE__ */ import_react61.default.createElement("div", { className: "mek-overview-content", "aria-busy": busy }, error && /* @__PURE__ */ import_react61.default.createElement("p", { role: "alert" }, error), success && /* @__PURE__ */ import_react61.default.createElement("p", { role: "status" }, success), tab === "activity" && /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement(TeamActivity, { roster, mutate }), /* @__PURE__ */ import_react61.default.createElement("button", { onClick: () => void notify2() }, copy2("Enable browser notifications", "启用浏览器通知"))), tab === "tasks" && /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h2", null, copy2("Task ledger", "任务台账")), /* @__PURE__ */ import_react61.default.createElement(TaskProgress, { team, ctx, all: true })), tab === "knowledge" && /* @__PURE__ */ import_react61.default.createElement(Knowledge, { roster, mutate }), tab === "workflows" && /* @__PURE__ */ import_react61.default.createElement(Workflows, { roster, mutate }), tab === "policies" && /* @__PURE__ */ import_react61.default.createElement(Policies, { roster, mutate }), tab === "browser" && /* @__PURE__ */ import_react61.default.createElement(BrowserWorkspace, { roster })));
+  } }, copy2(en, zh)))), /* @__PURE__ */ import_react61.default.createElement("div", { key: tab, className: "mek-overview-content", "aria-busy": busy }, error && /* @__PURE__ */ import_react61.default.createElement("p", { role: "alert" }, error), success && /* @__PURE__ */ import_react61.default.createElement("p", { role: "status" }, success), tab === "activity" && /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement(TeamActivity, { roster, mutate }), /* @__PURE__ */ import_react61.default.createElement("button", { onClick: () => void notify2() }, copy2("Enable browser notifications", "启用浏览器通知"))), tab === "tasks" && /* @__PURE__ */ import_react61.default.createElement(import_react61.default.Fragment, null, /* @__PURE__ */ import_react61.default.createElement("h2", null, copy2("Task ledger", "任务台账")), /* @__PURE__ */ import_react61.default.createElement(TaskProgress, { team, ctx, all: true })), tab === "outcomes" && /* @__PURE__ */ import_react61.default.createElement(Outcomes, { advisor: roster.mekTeam?.advisor }), tab === "knowledge" && /* @__PURE__ */ import_react61.default.createElement(Knowledge, { roster, mutate }), tab === "workflows" && /* @__PURE__ */ import_react61.default.createElement(Workflows, { roster, mutate }), tab === "policies" && /* @__PURE__ */ import_react61.default.createElement(Policies, { roster, mutate }), tab === "browser" && /* @__PURE__ */ import_react61.default.createElement(BrowserWorkspace, { roster })));
 }
-var OVERVIEW_CSS = `.mek-overview{display:flex;flex-direction:column;height:100%;min-height:0;max-width:1100px;width:100%;margin:auto;color:var(--bt-ink);font:13px/18px var(--bt-font, system-ui)}.mek-overview header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px}.mek-overview h1{font-size:17px;line-height:24px;margin:0;font-weight:500}.mek-overview h2{font-size:15px;line-height:20px;margin:0 0 12px;font-weight:600}.mek-overview h3{font-size:13px;font-weight:600;margin:24px 0 12px}.mek-overview nav{display:flex;gap:4px;border-bottom:1px solid var(--bt-line);padding:0 24px 8px;overflow:auto}.mek-overview button,.mek-overview select,.mek-overview input,.mek-overview textarea{font:inherit;color:var(--bt-ink);border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-height:32px;box-sizing:border-box}.mek-overview button{padding:6px 12px;cursor:pointer}.mek-overview button:hover{background:var(--bt-hover)}.mek-overview button:disabled{cursor:default;opacity:.5}.mek-overview nav [aria-current]{background:var(--bt-active);border-color:var(--bt-line-2)}.mek-overview input,.mek-overview textarea,.mek-overview select{padding:6px 8px;width:100%}.mek-overview input[type=checkbox]{width:16px;min-height:16px;margin:0;accent-color:var(--bt-accent)}.mek-overview-content{overflow:auto;flex:1;padding:20px 24px 32px;min-height:0}.mek-overview label{display:flex;flex-direction:column;gap:6px;margin:8px 0}.mek-overview textarea{resize:vertical}.mek-overview p{margin:8px 0 16px;white-space:pre-wrap;overflow-wrap:anywhere}.mek-overview form{margin:12px 0 20px}.mek-overview details{margin:12px 0}.mek-overview summary{cursor:pointer;padding:8px 0;min-height:28px}.mek-form-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.mek-form-row>label{flex:1;min-width:140px;margin:0}.mek-form-row>input{flex:1;min-width:160px}.mek-form-row>select{width:auto}.mek-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:32px}.mek-event{padding:12px 16px;border:1px solid var(--bt-line);border-radius:12px;margin:8px 0;background:var(--bt-card)}.mek-event[data-attention]{border-inline-start:3px solid var(--bt-accent)}.mek-event>div{display:flex;gap:12px;flex-wrap:wrap}.mek-event span,.mek-event time,.mek-event small{color:var(--bt-ink-2);font-size:12px}.mek-event time{margin-left:auto}.mek-overview [role=alert]{color:var(--bt-danger, var(--bt-accent))}.mek-overview :is(button,input,select,textarea):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-overview-entry{display:block;width:calc(100% - 16px);margin:8px;border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-card);color:var(--bt-ink);min-height:36px;font:13px var(--bt-font, system-ui);cursor:pointer}.mek-overview-entry[aria-pressed=true]{background:var(--bt-active)}.dsb-frame[data-rail] .mek-overview-entry{font-size:18px;min-width:28px;width:32px;margin:8px auto}.mek-overview-entry:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}@media(max-width:700px){.mek-overview header,.mek-overview-content{padding:12px}.mek-overview nav{padding-left:12px;padding-right:12px}.mek-overview header button{max-width:140px}}`;
+var OVERVIEW_CSS = `
+.mek-overview nav button{flex:none;white-space:nowrap}
+.mek-outcomes{overflow:auto}
+.mek-outcomes table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.mek-outcomes :is(th,td){padding:10px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--bt-line)}
+.mek-outcomes th{font-weight:500;color:var(--bt-ink-2)}
+.mek-outcomes th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:5em;max-width:18em}
+@media(max-width:500px){.mek-outcomes :is(th,td){font-size:12px;padding:8px 3px}}
+.mek-overview{display:flex;flex-direction:column;height:100%;min-height:0;max-width:1100px;width:100%;margin:auto;color:var(--bt-ink);font:13px/18px var(--bt-font, system-ui)}.mek-overview header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px}.mek-overview h1{font-size:17px;line-height:24px;margin:0;font-weight:500}.mek-overview h2{font-size:15px;line-height:20px;margin:0 0 12px;font-weight:600}.mek-overview h3{font-size:13px;font-weight:600;margin:24px 0 12px}.mek-overview nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--bt-line);padding:0 24px 8px}.mek-overview button,.mek-overview select,.mek-overview input,.mek-overview textarea{font:inherit;color:var(--bt-ink);border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-height:32px;box-sizing:border-box}.mek-overview button{padding:6px 12px;cursor:pointer}.mek-overview button:hover{background:var(--bt-hover)}.mek-overview button:disabled{cursor:default;opacity:.5}.mek-overview nav [aria-current]{background:var(--bt-active);border-color:var(--bt-line-2)}.mek-overview input,.mek-overview textarea,.mek-overview select{padding:6px 8px;width:100%}.mek-overview input[type=checkbox]{width:16px;min-height:16px;margin:0;accent-color:var(--bt-accent)}.mek-overview-content{overflow:auto;flex:1;padding:20px 24px 32px;min-height:0}.mek-overview label{display:flex;flex-direction:column;gap:6px;margin:8px 0}.mek-overview textarea{resize:vertical}.mek-overview p{margin:8px 0 16px;white-space:pre-wrap;overflow-wrap:anywhere}.mek-overview form{margin:12px 0 20px}.mek-overview details{margin:12px 0}.mek-overview summary{cursor:pointer;padding:8px 0;min-height:28px}.mek-form-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.mek-form-row>label{flex:1;min-width:140px;margin:0}.mek-form-row>input{flex:1;min-width:160px}.mek-form-row>select{width:auto}.mek-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:32px}.mek-event{padding:12px 16px;border:1px solid var(--bt-line);border-radius:12px;margin:8px 0;background:var(--bt-card)}.mek-event[data-attention]{border-inline-start:3px solid var(--bt-accent)}.mek-event>div{display:flex;gap:12px;flex-wrap:wrap}.mek-event span,.mek-event time,.mek-event small{color:var(--bt-ink-2);font-size:12px}.mek-event time{margin-left:auto}.mek-overview [role=alert]{color:var(--bt-danger, var(--bt-accent))}.mek-overview :is(button,input,select,textarea):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-overview-entry{display:block;width:calc(100% - 16px);margin:8px;border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-card);color:var(--bt-ink);min-height:36px;font:13px var(--bt-font, system-ui);cursor:pointer}.mek-overview-entry[aria-pressed=true]{background:var(--bt-active)}.dsb-frame[data-rail] .mek-overview-entry{font-size:18px;min-width:28px;width:32px;margin:8px auto}.mek-overview-entry:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}@media(max-width:700px){.mek-overview header,.mek-overview-content{padding:12px}.mek-overview nav{padding-left:12px;padding-right:12px}.mek-overview header button{max-width:140px}}
+.mek-overview button[type=submit]{background:var(--bt-accent);color:var(--bt-accent-ink);border-color:transparent}
+.mek-overview button[type=submit]:hover{filter:brightness(.94)}
+.mek-overview .mek-task-limits{padding:4px 12px;overflow-wrap:anywhere}
+.mek-task-limits summary>small{display:block;margin:4px 0 0 16px;font-variant-numeric:tabular-nums}
+.mek-task-limits .mek-policy-id{align-items:center;margin-top:8px}
+.mek-policy-id label{flex:1;min-width:0}
+.mek-overview .mek-task-limits form{margin-bottom:8px}
+.mek-overview .mek-task-limits input{min-width:0}
+.bt-settings-layer[data-compact] .mek-overview{container-type:inline-size}
+.bt-settings-layer[data-compact] .mek-overview>nav{padding:8px 12px}
+.bt-settings-layer[data-compact] .mek-overview>nav>button{flex:1 0 auto;padding:6px 8px;min-height:44px}
+@container (max-width:369px){
+  .bt-settings-layer[data-compact] .mek-overview>nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bt-settings-layer[data-compact] .mek-overview>nav>button{padding-inline:2px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
+.bt-settings-layer[data-compact] .mek-overview-content{padding:16px 12px 32px}
+.bt-settings-layer[data-compact] .mek-overview :is(button,select,input:not([type=checkbox]),.mek-check){min-height:44px;max-width:100%}
+.bt-settings-layer[data-compact] .mek-overview .mek-form-row>label{min-width:min(100%,140px)}
+.bt-settings-layer[data-compact] .mek-task-limits .mek-form-row>button{width:100%}
+`;
+
+// src/client/mek/delivery.js
+var actionStates = /* @__PURE__ */ new Set(["needs_report", "needs_user", "review", "blocked", "failed", "unknown", "needs_decision", "waiting_approval", "waiting_secret", "waiting_browser"]);
+var rank = (item) => item.waitForUser || item.decision ? 0 : actionStates.has(item.status) ? 1 : ["running", "queued"].includes(item.status) ? 2 : 3;
+var compare = (a, b) => rank(a) - rank(b) || (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0) || a.id.localeCompare(b.id);
+function deliveries(roster) {
+  const { legacy, groupBySession } = indexTaskInputs(roster);
+  const roots = [];
+  const children = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  function add(record, target) {
+    if (seen.has(record.id) || isEnded(record) || !(roster.byId[target] || roster.roomsById[target])) return;
+    seen.add(record.id);
+    const steps = children.get(record.id) ?? [];
+    const focus = [record, ...steps.filter((item) => !isEnded(item))].sort(compare)[0];
+    roots.push({ record, target, focus, attention: rank(focus) < 2, total: steps.length, done: steps.filter((item) => item.status === "completed").length });
+  }
+  for (const task of roster.todos ?? []) {
+    if (!task.parentId) continue;
+    if (!children.has(task.rootId)) children.set(task.rootId, []);
+    children.get(task.rootId).push(task);
+  }
+  for (const task of roster.todos ?? []) if (!task.parentId) add(task, task.roomId ?? task.botId);
+  for (const [target, tasks] of legacy) for (const task of tasks) {
+    const origin = groupBySession.get(task.originSessionId) ?? task.roomIds?.[0] ?? task.work?.find((item) => item.fromRoom)?.fromRoom ?? task.owner;
+    if (origin === target) add(task, target);
+  }
+  return roots.sort((a, b) => compare(a.focus, b.focus));
+}
+function currentDelivery(items, sourceId, todos = []) {
+  if (!sourceId) return items[0];
+  const source = todos.find((task) => task.id === sourceId);
+  const item = items.find((entry) => entry.record.id === (source?.rootId ?? sourceId));
+  if (!item || !source || source === item.focus || isEnded(source)) return item;
+  return { ...item, focus: source, attention: rank(source) < 2 };
+}
+
+// src/client/mek/delivery.jsx
+var import_react62 = __toESM(require("react"), 1);
+function deliveryLabel({ focus }) {
+  if (focus.status === "paused") return taskStatus(focus.status);
+  if (focus.decision || typeof focus.waitForUser === "string") return copy2("Needs your reply", "等你回复");
+  if (focus.phase === "final_review") return copy2("Main task ready for final review", "主任务待总验收");
+  return taskStatus(focus.phase ?? focus.status);
+}
+function actionLabel({ focus }, readOnly) {
+  if (readOnly || focus.status === "paused") return copy2("Details", "详情");
+  if (focus.decision || typeof focus.waitForUser === "string") return copy2("Reply", "回复");
+  switch (focus.status) {
+    case "review":
+      return copy2("Review", "验收");
+    case "needs_report":
+      return copy2("Add report", "补报告");
+    case "needs_decision":
+      return copy2("View question", "查看问题");
+    case "needs_user":
+      return copy2("Decide", "决策");
+    case "blocked":
+    case "failed":
+      return copy2("See blocker", "查阻塞");
+    case "unknown":
+      return copy2("Check", "核对");
+    default:
+      return copy2("Details", "详情");
+  }
+}
+function details({ record, focus, target, total, done }, roster) {
+  const owner = roster.byId[record.coordinator ?? record.owner ?? record.botId]?.name;
+  const worker = roster.byId[focus.worker]?.name;
+  const who = [owner, worker !== owner && worker].filter(Boolean).join(" → ");
+  const step = focus !== record && focus.title;
+  const project = focus.projectTitle ?? record.projectTitle;
+  const queue = { manual: copy2("Manual start", "等待手动开始"), capacity: copy2("Waiting for capacity", "等待并发名额"), worker: copy2("Assignee busy", "等待执行人空闲") }[focus.queueReason];
+  const checks = focus.criteriaCount ?? focus.criteria?.length;
+  const progress = total ? copy2(`${done}/${total} accepted`, `已验收 ${done}/${total}`) : checks && copy2(`${checks} checks`, `${checks} 项验收`);
+  const scope = [project, roster.roomsById[target]?.name, who].filter(Boolean).join(" · ");
+  return {
+    title: record.title || record.summary || copy2("Task", "任务"),
+    caption: [scope, step, queue, progress, focus.decision?.question].filter(Boolean).join(" · "),
+    scope: [scope, step || queue].filter(Boolean).join(" · ")
+  };
+}
+function DeliveryRow({ item, roster, active, onClick }) {
+  const { title, scope } = details(item, roster);
+  const state = deliveryLabel(item);
+  return /* @__PURE__ */ import_react62.default.createElement(
+    "button",
+    {
+      role: "menuitem",
+      className: "mek-inbox-item",
+      type: "button",
+      title: [title, scope, state].filter(Boolean).join("\n"),
+      "aria-current": active ? "true" : void 0,
+      onClick
+    },
+    /* @__PURE__ */ import_react62.default.createElement("span", null, title),
+    /* @__PURE__ */ import_react62.default.createElement("small", null, [scope, state].filter(Boolean).join(" · "))
+  );
+}
+function TaskPicker({ items, current, roster, open }) {
+  const [visible, show2] = (0, import_react62.useState)(false);
+  const trigger = (0, import_react62.useRef)(null);
+  const menu = (0, import_react62.useRef)(null);
+  const label3 = copy2("Choose a task", "选择任务");
+  const index = items.findIndex((item) => item.record.id === current?.record.id);
+  (0, import_react62.useEffect)(() => {
+    if (!visible) return;
+    const panel = menu.current;
+    const first = panel.querySelector("[aria-current]") ?? panel.querySelector("button");
+    first?.focus();
+    const away = (event) => {
+      if (!panel.contains(event.target) && !trigger.current?.contains(event.target)) show2(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("focusin", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
+    };
+  }, [visible]);
+  const dismiss = () => {
+    show2(false);
+    trigger.current?.focus();
+  };
+  const navigate = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...menu.current.querySelectorAll("button")];
+    const i = buttons.indexOf(event.target);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (i + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
+  return /* @__PURE__ */ import_react62.default.createElement(import_react62.default.Fragment, null, /* @__PURE__ */ import_react62.default.createElement(
+    "button",
+    {
+      ref: trigger,
+      type: "button",
+      className: "mek-task-picker",
+      "aria-label": label3,
+      title: label3,
+      "aria-haspopup": "menu",
+      "aria-expanded": visible,
+      onClick: () => show2(!visible)
+    },
+    index < 0 ? copy2(`Other tasks (${items.length})`, `其他任务（${items.length}）`) : `${index + 1}/${items.length}`,
+    /* @__PURE__ */ import_react62.default.createElement(ChevronDownIcon, null)
+  ), visible && /* @__PURE__ */ import_react62.default.createElement("div", { ref: menu, className: "mek-inbox-menu mek-picker-menu", role: "menu", "aria-label": label3, onKeyDown: navigate }, items.map((item, i) => /* @__PURE__ */ import_react62.default.createElement(DeliveryRow, { key: item.record.id, item, active: i === index, roster, onClick: () => {
+    dismiss();
+    open(item);
+  } }))));
+}
+function Delivery({ items, roster, open, sourceId }) {
+  const [folded, fold] = (0, import_react62.useState)(false);
+  if (!items.length) return null;
+  const item = currentDelivery(items, sourceId, roster.todos);
+  const picker = /* @__PURE__ */ import_react62.default.createElement(TaskPicker, { items, current: item, roster, open });
+  if (!item) return /* @__PURE__ */ import_react62.default.createElement("section", { className: "mek-delivery mek-other-tasks" }, picker);
+  const { title, caption } = details(item, roster);
+  const collapsed = folded && caption;
+  return /* @__PURE__ */ import_react62.default.createElement("section", { className: "mek-delivery", "aria-label": copy2("Current delivery", "当前交付"), "data-attention": item.attention || void 0 }, /* @__PURE__ */ import_react62.default.createElement("div", { className: "mek-delivery-row", "data-folded": collapsed || void 0 }, /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "mek-delivery-main", onClick: () => open(item), title: [title, caption, item.focus.workDir].filter(Boolean).join("\n") }, /* @__PURE__ */ import_react62.default.createElement("span", { className: "mek-delivery-top" }, /* @__PURE__ */ import_react62.default.createElement("strong", null, deliveryLabel(item)), title)), !collapsed && caption && /* @__PURE__ */ import_react62.default.createElement("small", { className: "mek-delivery-caption", title: caption }, caption), items.length > 1 && picker, /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "mek-delivery-action", onClick: () => open(item, true) }, actionLabel(item, roster.readOnly)), caption && /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "mek-delivery-fold", "aria-expanded": !folded, "aria-label": copy2("Toggle summary", "展开或收起摘要"), onClick: () => fold(!folded) }, /* @__PURE__ */ import_react62.default.createElement(ChevronDownIcon, null))));
+}
+var DELIVERY_CSS = `
+.mek-delivery{container-type:inline-size;position:relative;flex:none;min-width:0;margin:8px 12px 0;color:var(--bt-ink);font:13px/1.5 var(--bt-font)}
+.mek-delivery:has(.mek-picker-menu){z-index:30}
+.mek-delivery-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;column-gap:5px;padding:7px 8px 7px 14px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card)}
+.mek-delivery button,.mek-inbox-count{border:0;background:transparent;color:var(--bt-ink-2);font:inherit;cursor:pointer;border-radius:8px;padding:5px;min-height:32px;box-sizing:border-box;white-space:nowrap}
+.mek-delivery button:hover,.mek-inbox-count:hover,.mek-inbox-menu .mek-inbox-item[aria-current]{background:var(--bt-hover)}
+.mek-delivery button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.mek-delivery .mek-delivery-main{grid-area:1/1;min-width:0;min-height:22px;padding:0;text-align:left;color:inherit}
+.mek-delivery-top,.mek-delivery-caption{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mek-delivery-top{font-weight:500;font-size:14px}
+.mek-delivery-top strong{font-weight:600;font-size:12px;color:var(--bt-ink-2);margin-inline-end:9px}
+.mek-delivery-caption{grid-area:2/1;font-size:12px;color:var(--bt-ink-2);margin-top:2px}
+.mek-delivery-row>.mek-task-picker{grid-area:1/2/3}
+.mek-task-picker,.mek-delivery-fold{display:flex;align-items:center;justify-content:center;gap:3px;font-variant-numeric:tabular-nums}
+.mek-delivery .mek-delivery-action,.mek-inbox-count{grid-area:1/3/3;padding:5px 12px;font-weight:500;color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 9%,transparent)}
+.mek-delivery .mek-delivery-fold{grid-area:1/4/3;width:32px}
+.mek-delivery-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.mek-delivery[data-attention] .mek-delivery-top strong{color:var(--bt-accent)}
+.mek-inbox-count{grid-area:1/1;justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.mek-inbox-menu{position:absolute;max-height:min(420px,55dvh);overflow:auto;overscroll-behavior:contain;box-sizing:border-box}
+.mek-inbox-menu.mek-picker-menu{right:0;top:calc(100% + 4px);width:min(380px,100%);padding:6px;background:var(--bt-card);border-radius:12px;border:1px solid var(--bt-line);box-shadow:0 10px 30px rgb(0 0 0 / .12)}
+.mek-team-header .mek-inbox-menu{width:min(360px,calc(100% - 16px))}
+.mek-inbox-menu button.mek-inbox-item{display:grid;gap:4px;text-align:left;width:100%;padding:10px 12px;height:auto;min-height:48px;min-width:0;grid-template-columns:minmax(0,1fr);color:var(--bt-ink);white-space:normal}
+.mek-inbox-item>span,.mek-inbox-item>small{display:block;font-size:14px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.mek-inbox-item>small{font-size:12px;color:var(--bt-ink-2)}
+.mek-team-tools .mek-inbox-badge{position:absolute;top:1px;right:1px;border-radius:999px;padding:0 4px;font:11px/15px var(--bt-font);background:var(--bt-accent);color:white}
+@container (max-width:540px){
+  .mek-delivery-row{padding:4px 5px 4px 12px;column-gap:4px}
+  .mek-delivery-row button,.mek-other-tasks .mek-task-picker{min-width:44px;min-height:44px}
+  .mek-delivery .mek-delivery-main{grid-column:1/4;min-height:44px;white-space:normal}
+  .mek-delivery-top{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .mek-delivery-row>.mek-delivery-fold{grid-area:1/4}
+  .mek-delivery-row>.mek-task-picker{grid-area:2/2}
+  .mek-delivery-row>.mek-delivery-action{grid-area:2/3/3/5;padding:6px 10px}
+  .mek-delivery-row[data-folded] .mek-delivery-top{-webkit-line-clamp:1}
+  .mek-delivery-row[data-folded] .mek-delivery-main{grid-column:1/2}
+  .mek-delivery-row[data-folded]>.mek-task-picker{grid-area:1/2}
+  .mek-delivery-row[data-folded]>.mek-delivery-action{grid-area:1/3}
+}
+`;
 
 // src/client/mek/header.jsx
-var import_react62 = __toESM(require("react"), 1);
+var import_react63 = __toESM(require("react"), 1);
 function selectConversation(team, id) {
   const bot = team.roster.getSnapshot().byId[id];
   const session = bot ? currentPart(bot) : id;
   if (team.shown.getSnapshot() === session) team.actions.toggleDetails(session);
   else team.actions.openSession(id);
 }
-function TeamHeader({ team, views, openProjectBoard }) {
+function TeamHeader({ team, views, openProjectBoard, inbox = [], openDelivery }) {
   const compact2 = views.useFrame?.((frame) => frame.viewport > 0 && frame.viewport <= 640) ?? false;
-  const [open, setOpen] = (0, import_react62.useState)(null);
+  const [open, setOpen] = (0, import_react63.useState)(null);
   const [menu, leaving] = useLinger(open === "more", 120);
   const [directory, directoryLeaving] = useLinger(open === "bots", 120);
-  const [busy, setBusy] = (0, import_react62.useState)(null);
-  const [failure, setFailure] = (0, import_react62.useState)("");
-  const more = (0, import_react62.useRef)(null);
-  const trigger = (0, import_react62.useRef)(null);
-  const botsTrigger = (0, import_react62.useRef)(null);
-  const list = (0, import_react62.useRef)(null);
+  const [busy, setBusy] = (0, import_react63.useState)(null);
+  const [failure, setFailure] = (0, import_react63.useState)("");
+  const more = (0, import_react63.useRef)(null);
+  const trigger = (0, import_react63.useRef)(null);
+  const inboxTrigger = (0, import_react63.useRef)(null);
+  const count = inbox.length;
+  const summary = copy2(`Needs me · ${count}`, `需要我 · ${count}`);
+  const botsTrigger = (0, import_react63.useRef)(null);
+  const list = (0, import_react63.useRef)(null);
   const shown = team.hooks.useShown((value) => value);
   const roster = team.hooks.useRoster((value) => value);
   const ui2 = team.hooks.useUi((value) => value);
@@ -22810,19 +23419,25 @@ function TeamHeader({ team, views, openProjectBoard }) {
     return status?.completionUnread === true || status?.pendingInteraction !== void 0;
   }));
   const hiddenNews = messageNews || hidden.some((entry) => ui2.unread?.[entry.id]);
-  (0, import_react62.useEffect)(() => {
+  (0, import_react63.useEffect)(() => {
     list.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [shown]);
-  (0, import_react62.useEffect)(() => {
+  (0, import_react63.useEffect)(() => {
     if (!open) return;
-    more.current?.querySelector(open === "bots" ? ".mek-bot-directory .bt-row" : '[role="menuitem"]')?.focus();
+    if (open === "inbox" && !count) {
+      setOpen(null);
+      return;
+    }
+    more.current?.querySelector(open === "bots" ? ".mek-bot-directory .bt-row" : open === "inbox" ? ".mek-inbox-item" : '.mek-team-menu [role="menuitem"]')?.focus();
     const close = (event) => {
       if (event.type === "keydown") {
         if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
           setOpen(null);
-          (open === "bots" ? botsTrigger.current ?? trigger.current : trigger.current)?.focus();
+          (open === "bots" ? botsTrigger.current ?? trigger.current : open === "inbox" ? inboxTrigger.current ?? trigger.current : trigger.current)?.focus();
         }
-      } else if (!more.current?.contains(event.target)) setOpen(null);
+      } else if (!more.current?.contains(event.target) && !inboxTrigger.current?.contains(event.target)) setOpen(null);
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
@@ -22830,7 +23445,7 @@ function TeamHeader({ team, views, openProjectBoard }) {
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", close);
     };
-  }, [open]);
+  }, [open, Boolean(count)]);
   const run2 = (action) => {
     setOpen(null);
     trigger.current?.focus();
@@ -22839,7 +23454,7 @@ function TeamHeader({ team, views, openProjectBoard }) {
   const menuKeys = (event) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const items = [...more.current.querySelectorAll('[role="menuitem"]')];
+    const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]')];
     const index = items.indexOf(document.activeElement);
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[next]?.focus();
@@ -22860,17 +23475,17 @@ function TeamHeader({ team, views, openProjectBoard }) {
       setBusy(null);
     }
   };
-  const directoryRow = (entry, row) => /* @__PURE__ */ import_react62.default.createElement("div", { key: entry.item.id, className: "mek-directory-row" }, row, entry.kind !== "agent" && /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "bt-round mek-favorite", "aria-label": t(entry.item.pinned ? "Unfavorite {name}" : "Favorite {name}", { name: entry.item.name }), title: t(entry.item.pinned ? "Remove favorite" : "Add favorite"), "aria-pressed": entry.item.pinned === true, disabled: busy !== null || Boolean(roster.readOnly), onClick: () => void favorite(entry.item) }, /* @__PURE__ */ import_react62.default.createElement(StarLineIcon, null)));
-  return /* @__PURE__ */ import_react62.default.createElement("header", { className: "mek-team-header", "data-compact": compact2 || void 0 }, /* @__PURE__ */ import_react62.default.createElement("nav", { ref: list, className: "mek-team-center", "aria-label": t("Bot list") }, /* @__PURE__ */ import_react62.default.createElement(TeamSidebar, { ...views, actions, includeEntry: keep, selectedId: selected, wide: true, navigation: true })), /* @__PURE__ */ import_react62.default.createElement("div", { ref: more, className: "mek-team-tools" }, !compact2 && /* @__PURE__ */ import_react62.default.createElement(import_react62.default.Fragment, null, /* @__PURE__ */ import_react62.default.createElement("button", { ref: botsTrigger, type: "button", className: "bt-round", "aria-label": t("Bot list"), title: t("Bot list"), "aria-expanded": open === "bots", "aria-haspopup": "dialog", onClick: () => setOpen((value) => value === "bots" ? null : "bots") }, /* @__PURE__ */ import_react62.default.createElement(PeopleIcon, null), hiddenNews && /* @__PURE__ */ import_react62.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), openProjectBoard && /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "bt-round", "aria-label": t("Project board"), title: t("Project board"), onClick: openProjectBoard }, /* @__PURE__ */ import_react62.default.createElement(TasksIcon, null)), /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", className: "bt-round", "aria-label": t("Search"), title: t("Search"), onClick: () => {
+  const directoryRow = (entry, row) => /* @__PURE__ */ import_react63.default.createElement("div", { key: entry.item.id, className: "mek-directory-row" }, row, entry.kind !== "agent" && /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", className: "bt-round mek-favorite", "aria-label": t(entry.item.pinned ? "Unfavorite {name}" : "Favorite {name}", { name: entry.item.name }), title: t(entry.item.pinned ? "Remove favorite" : "Add favorite"), "aria-pressed": entry.item.pinned === true, disabled: busy !== null || Boolean(roster.readOnly), onClick: () => void favorite(entry.item) }, /* @__PURE__ */ import_react63.default.createElement(StarLineIcon, null)));
+  return /* @__PURE__ */ import_react63.default.createElement("header", { className: "mek-team-header", "data-compact": compact2 || void 0 }, !compact2 && count > 0 && /* @__PURE__ */ import_react63.default.createElement("button", { className: "mek-inbox-count", type: "button", ref: inboxTrigger, "aria-expanded": open === "inbox", "aria-haspopup": "menu", onClick: () => setOpen(open === "inbox" ? null : "inbox") }, summary), /* @__PURE__ */ import_react63.default.createElement("nav", { ref: list, className: "mek-team-center", "aria-label": t("Bot list") }, /* @__PURE__ */ import_react63.default.createElement(TeamSidebar, { ...views, actions, includeEntry: keep, selectedId: selected, wide: true, navigation: true })), /* @__PURE__ */ import_react63.default.createElement("div", { ref: more, className: "mek-team-tools" }, !compact2 && /* @__PURE__ */ import_react63.default.createElement(import_react63.default.Fragment, null, /* @__PURE__ */ import_react63.default.createElement("button", { ref: botsTrigger, type: "button", className: "bt-round", "aria-label": t("Bot list"), title: t("Bot list"), "aria-expanded": open === "bots", "aria-haspopup": "dialog", onClick: () => setOpen((value) => value === "bots" ? null : "bots") }, /* @__PURE__ */ import_react63.default.createElement(PeopleIcon, null), hiddenNews && /* @__PURE__ */ import_react63.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), openProjectBoard && /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", className: "bt-round", "aria-label": t("Project board"), title: t("Project board"), onClick: openProjectBoard }, /* @__PURE__ */ import_react63.default.createElement(TasksIcon, null)), /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", className: "bt-round", "aria-label": t("Search"), title: t("Search"), onClick: () => {
     setOpen(null);
     team.actions.openPalette();
-  } }, /* @__PURE__ */ import_react62.default.createElement(SearchIcon, null))), /* @__PURE__ */ import_react62.default.createElement("button", { ref: trigger, type: "button", className: "bt-round", "aria-label": t("More"), title: t("More"), "aria-expanded": open === "more", "aria-haspopup": "menu", onClick: () => setOpen((value) => value === "more" ? null : "more") }, /* @__PURE__ */ import_react62.default.createElement(DotsIcon, null), compact2 && hiddenNews && /* @__PURE__ */ import_react62.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), directory && /* @__PURE__ */ import_react62.default.createElement("div", { className: "bt-menu mek-bot-directory", role: "dialog", "aria-label": t("Bot list"), "data-leaving": directoryLeaving ? "" : void 0, inert: directoryLeaving ? "" : void 0, onBlur: (event) => {
+  } }, /* @__PURE__ */ import_react63.default.createElement(SearchIcon, null))), /* @__PURE__ */ import_react63.default.createElement("button", { ref: trigger, type: "button", className: "bt-round", "aria-label": t("More"), title: t("More"), "aria-expanded": open === "more", "aria-haspopup": "menu", onClick: () => setOpen((value) => value === "more" ? null : "more") }, /* @__PURE__ */ import_react63.default.createElement(DotsIcon, null), compact2 && count > 0 && /* @__PURE__ */ import_react63.default.createElement("span", { className: "mek-inbox-badge" }, count), compact2 && !count && hiddenNews && /* @__PURE__ */ import_react63.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), open === "inbox" && /* @__PURE__ */ import_react63.default.createElement("div", { role: "menu", className: "bt-menu mek-inbox-menu", onKeyDown: menuKeys }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "mek-directory-heading" }, summary), inbox.map((item) => /* @__PURE__ */ import_react63.default.createElement(DeliveryRow, { key: item.record.id, item, roster, onClick: () => run2(() => openDelivery(item)) }))), directory && /* @__PURE__ */ import_react63.default.createElement("div", { className: "bt-menu mek-bot-directory", role: "dialog", "aria-label": t("Bot list"), "data-leaving": directoryLeaving ? "" : void 0, inert: directoryLeaving ? "" : void 0, onBlur: (event) => {
     if (event.relatedTarget && !more.current?.contains(event.relatedTarget)) setOpen(null);
-  } }, /* @__PURE__ */ import_react62.default.createElement("div", { className: "mek-directory-heading" }, t("Bot list")), /* @__PURE__ */ import_react62.default.createElement(TeamSidebar, { ...views, actions: choose, includeEntry: others, wrapEntry: directoryRow, selectedId: selected, showHidden: true, wide: true, navigation: true }), hidden.length === 0 && roster.bots.length + roster.rooms.length <= (roster.mainBotIds?.length ?? 1) && /* @__PURE__ */ import_react62.default.createElement("p", { className: "bt-hint" }, t("No other conversations.")), failure && /* @__PURE__ */ import_react62.default.createElement("p", { className: "bt-error", role: "alert" }, failure)), menu && /* @__PURE__ */ import_react62.default.createElement("div", { className: "bt-menu mek-team-menu", role: "menu", "data-leaving": leaving ? "" : void 0, inert: leaving ? "" : void 0, onKeyDown: menuKeys }, compact2 && /* @__PURE__ */ import_react62.default.createElement(import_react62.default.Fragment, null, /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", role: "menuitem", onClick: () => setOpen("bots") }, /* @__PURE__ */ import_react62.default.createElement(PeopleIcon, null), t("Bot list"), hiddenNews && /* @__PURE__ */ import_react62.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(() => team.actions.openPalette()) }, /* @__PURE__ */ import_react62.default.createElement(SearchIcon, null), t("Search Bots")), /* @__PURE__ */ import_react62.default.createElement("div", { className: "bt-menu-sep", role: "separator" })), openProjectBoard && /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(openProjectBoard) }, /* @__PURE__ */ import_react62.default.createElement(TasksIcon, null), t("Project board")), /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(() => team.actions.openNewChat("new")) }, /* @__PURE__ */ import_react62.default.createElement(PlusIcon, null), t("New…")), /* @__PURE__ */ import_react62.default.createElement("div", { className: "bt-menu-sep", role: "separator" }), [[t("Usage"), "usage"], [t("Connectors"), "connectors"], [t("Bot settings"), "general"]].map(([label3, page]) => /* @__PURE__ */ import_react62.default.createElement("button", { type: "button", role: "menuitem", key: page, onClick: () => run2(() => team.actions.openSettings(page)) }, label3)))));
+  } }, /* @__PURE__ */ import_react63.default.createElement("div", { className: "mek-directory-heading" }, t("Bot list")), /* @__PURE__ */ import_react63.default.createElement(TeamSidebar, { ...views, actions: choose, includeEntry: others, wrapEntry: directoryRow, selectedId: selected, showHidden: true, wide: true, navigation: true }), hidden.length === 0 && roster.bots.length + roster.rooms.length <= (roster.mainBotIds?.length ?? 1) && /* @__PURE__ */ import_react63.default.createElement("p", { className: "bt-hint" }, t("No other conversations.")), failure && /* @__PURE__ */ import_react63.default.createElement("p", { className: "bt-error", role: "alert" }, failure)), menu && /* @__PURE__ */ import_react63.default.createElement("div", { className: "bt-menu mek-team-menu", role: "menu", "data-leaving": leaving ? "" : void 0, inert: leaving ? "" : void 0, onKeyDown: menuKeys }, compact2 && /* @__PURE__ */ import_react63.default.createElement(import_react63.default.Fragment, null, count > 0 && /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", onClick: () => setOpen("inbox") }, summary), /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", onClick: () => setOpen("bots") }, /* @__PURE__ */ import_react63.default.createElement(PeopleIcon, null), t("Bot list"), hiddenNews && /* @__PURE__ */ import_react63.default.createElement("span", { className: "mek-tab-dot", "aria-hidden": "true" })), /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(() => team.actions.openPalette()) }, /* @__PURE__ */ import_react63.default.createElement(SearchIcon, null), t("Search Bots")), /* @__PURE__ */ import_react63.default.createElement("div", { className: "bt-menu-sep", role: "separator" })), openProjectBoard && /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(openProjectBoard) }, /* @__PURE__ */ import_react63.default.createElement(TasksIcon, null), t("Project board")), /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", onClick: () => run2(() => team.actions.openNewChat("new")) }, /* @__PURE__ */ import_react63.default.createElement(PlusIcon, null), t("New…")), /* @__PURE__ */ import_react63.default.createElement("div", { className: "bt-menu-sep", role: "separator" }), [[t("Usage"), "usage"], [t("Connectors"), "connectors"], [t("Bot settings"), "general"]].map(([label3, page]) => /* @__PURE__ */ import_react63.default.createElement("button", { type: "button", role: "menuitem", key: page, onClick: () => run2(() => team.actions.openSettings(page)) }, label3)))));
 }
 var TEAM_HEADER_CSS = `
 .dsb-frame.mek-team-frame{grid-template-columns:minmax(0,1fr);grid-template-rows:40px minmax(0,1fr)}
-.mek-team-header{display:grid;grid-template-columns:138px minmax(0,1fr) 138px;align-items:center;gap:8px;min-width:0;padding:0 12px;background:var(--bt-main);border-bottom:1px solid var(--bt-line);color:var(--bt-ink);font-family:var(--bt-font);box-sizing:border-box;z-index:50}
+.mek-team-header{position:relative;display:grid;grid-template-columns:138px minmax(0,1fr) 138px;align-items:center;gap:8px;min-width:0;padding:0 12px;background:var(--bt-main);border-bottom:1px solid var(--bt-line);color:var(--bt-ink);font-family:var(--bt-font);box-sizing:border-box;z-index:50}
 .mek-team-header .bt-round{flex:none;width:28px;height:28px}
 .mek-team-center{grid-column:2;min-width:0;overflow:hidden}
 .mek-team-nav{padding:0;min-width:0}
@@ -22880,9 +23495,17 @@ var TEAM_HEADER_CSS = `
 .mek-team-nav .bt-row-preview,.mek-team-nav .bt-agent-sub{display:none}
 .mek-nav-avatar{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center}
 .mek-nav-avatar>.mek-nav-unread{position:absolute;top:-1px;right:-1px;box-shadow:0 0 0 2px var(--bt-main)}
+.mek-nav-peek{display:inline-flex;transform-origin:50% 65%;animation:mek-nav-peek 3.2s ease-in-out infinite}
+@keyframes mek-nav-peek{0%,32%,100%{transform:rotate(0deg)}5%{transform:rotate(-6deg)}11%{transform:rotate(6deg)}17%{transform:rotate(-6deg)}23%{transform:rotate(6deg)}29%{transform:rotate(0deg)}}
+body[data-bt-motion=quiet] .mek-nav-peek{animation:none}
+body[data-bt-motion=quiet] .mek-nav-avatar[data-executing]{box-shadow:inset 0 0 0 1px var(--bt-line-2);border-radius:999px}
+@media (prefers-reduced-motion:reduce){.mek-nav-peek{animation:none}.mek-nav-avatar[data-executing]{box-shadow:inset 0 0 0 1px var(--bt-line-2);border-radius:999px}}
 .mek-team-nav .bt-row[aria-expanded=true]{box-shadow:inset 0 0 0 1px var(--bt-line-2)}
 .mek-team-nav .bt-read-only{position:absolute;top:40px;left:8px;right:8px;z-index:1}
 .mek-team-tools{grid-column:3;position:relative;display:flex;justify-content:flex-end;gap:6px}
+.mek-team-tools:has(.mek-inbox-menu){position:static}
+.mek-team-header .mek-inbox-menu{top:39px;left:8px;right:auto}
+.mek-team-header[data-compact] .mek-inbox-menu{left:auto;right:8px}
 .mek-team-menu{position:absolute;top:34px;right:0;max-height:calc(100vh - 84px);overflow-y:auto;transform-origin:top right}
 .mek-bot-directory{position:absolute;top:34px;right:0;width:min(320px,calc(100vw - 72px));max-height:calc(100dvh - 100px);overflow:auto;box-sizing:border-box;transform-origin:top right}
 .mek-directory-heading{padding:8px 10px;color:var(--bt-ink-2);font-size:12px}
@@ -22905,7 +23528,16 @@ var TEAM_HEADER_CSS = `
 .mek-team-header :is(button,[role=menuitem]):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 @media(max-width:640px){.mek-team-header{grid-template-columns:minmax(0,1fr) 132px;gap:4px;padding:0 8px}.mek-team-center{grid-column:1}.mek-team-tools{grid-column:2}.mek-team-nav.bt-side>.bt-list{margin:0}.mek-team-nav .bt-row{max-width:124px}.mek-team-nav .bt-row-name{font-size:13px}}
 `;
-var COMPACT_HEADER_CSS = `.mek-team-header[data-compact]{grid-template-columns:minmax(0,1fr) 28px;gap:8px;padding:0 8px}.mek-team-header[data-compact] .mek-team-center{grid-column:1}.mek-team-header[data-compact] .mek-team-tools{grid-column:2}.mek-team-header[data-compact] .bt-list{margin:0}.mek-team-menu [role=menuitem]{position:relative}.mek-team-menu [role=menuitem] .mek-tab-dot{position:static;margin-left:auto}`;
+var COMPACT_HEADER_CSS = `
+.mek-team-frame:has(>.mek-team-header[data-compact]){grid-template-rows:48px minmax(0,1fr)}
+.mek-team-frame:has(>.mek-team-header[data-compact]) :is(.bt-panel,.bt-pane){top:48px}
+.mek-team-header[data-compact] .mek-team-tools>.bt-round{width:44px;height:44px}
+.mek-team-header[data-compact] .mek-team-tools>.bt-round::before{inset:5px}
+.mek-team-header[data-compact] .mek-team-menu,.mek-team-header[data-compact] .mek-bot-directory{top:46px}
+.mek-team-header[data-compact] .mek-inbox-menu{top:47px}
+.mek-team-header[data-compact] .mek-team-menu>[role=menuitem],.mek-team-header[data-compact] .mek-team-nav .bt-row{min-height:44px}
+.mek-team-header[data-compact] .mek-bot-directory .mek-favorite{width:44px;height:44px}
+.mek-team-header[data-compact]{grid-template-columns:minmax(0,1fr) 44px;gap:6px;padding:0 6px}.mek-team-header[data-compact] .mek-team-center{grid-column:1}.mek-team-header[data-compact] .mek-team-tools{grid-column:2}.mek-team-header[data-compact] .bt-list{margin:0}.mek-team-menu [role=menuitem]{position:relative}.mek-team-menu [role=menuitem] .mek-tab-dot{position:static;margin-left:auto}`;
 
 // src/shared/group-task-text.js
 var visibleGroupText = (text4) => Boolean(text4?.trim()) && !isGroupAcknowledgement(text4) && !isLegacyTaskReminder(text4);
@@ -22919,7 +23551,7 @@ function isLegacyTaskReminder(text4) {
 }
 
 // src/client/mek/use-group-chat.js
-var import_react63 = require("react");
+var import_react64 = require("react");
 var initial = { items: [], cursor: null, searchCursor: null, loading: true };
 function mergeItems(existing, incoming) {
   const entries2 = new Map(existing.map((item) => [item.key, item]));
@@ -22927,12 +23559,12 @@ function mergeItems(existing, incoming) {
   return [...entries2.values()].sort((a, b) => a.part - b.part || a.seq - b.seq || a.block - b.block);
 }
 function useGroupChat(roomId, currentPart2, scroll, follow) {
-  const [view, setView] = (0, import_react63.useState)(initial);
-  const [error, setError] = (0, import_react63.useState)(null);
-  const [rounds, setRounds] = (0, import_react63.useState)([]);
-  const refresh = (0, import_react63.useRef)(null);
-  const keep = (0, import_react63.useRef)(null);
-  (0, import_react63.useEffect)(() => {
+  const [view, setView] = (0, import_react64.useState)(initial);
+  const [error, setError] = (0, import_react64.useState)(null);
+  const [rounds, setRounds] = (0, import_react64.useState)([]);
+  const refresh = (0, import_react64.useRef)(null);
+  const keep = (0, import_react64.useRef)(null);
+  (0, import_react64.useEffect)(() => {
     const abort = new AbortController();
     const { signal } = abort;
     let head, retry = sync, syncing = false, needsSync = false, paging = false;
@@ -23039,10 +23671,10 @@ function useGroupChat(roomId, currentPart2, scroll, follow) {
       refresh.current = null;
     };
   }, [roomId, scroll, follow]);
-  (0, import_react63.useEffect)(() => {
+  (0, import_react64.useEffect)(() => {
     refresh.current?.partChanged(currentPart2);
   }, [currentPart2]);
-  (0, import_react63.useLayoutEffect)(() => {
+  (0, import_react64.useLayoutEffect)(() => {
     const node = scroll.current;
     if (keep.current !== null) {
       node.scrollTop = node.scrollHeight - keep.current;
@@ -23053,7 +23685,7 @@ function useGroupChat(roomId, currentPart2, scroll, follow) {
 }
 
 // src/client/mek/group-chat.jsx
-var import_react64 = __toESM(require("react"), 1);
+var import_react65 = __toESM(require("react"), 1);
 function GroupChat({ sessionId, team }) {
   const { hooks, actions } = team;
   const roster = hooks.useRoster((value) => value);
@@ -23065,57 +23697,57 @@ function GroupChat({ sessionId, team }) {
     state: entry.approvals.some((approval) => approval.roomId === sessionId) ? "ask" : "work"
   }));
   const activityKey = JSON.stringify(active);
-  const scroll = (0, import_react64.useRef)(null);
-  const follow = (0, import_react64.useRef)(true);
+  const scroll = (0, import_react65.useRef)(null);
+  const follow = (0, import_react65.useRef)(true);
   const { view, error, rounds, refresh } = useGroupChat(sessionId, room2?.sessionId ?? sessionId, scroll, follow);
-  (0, import_react64.useLayoutEffect)(() => {
+  (0, import_react65.useLayoutEffect)(() => {
     if (follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [activityKey]);
-  return /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-chat" }, /* @__PURE__ */ import_react64.default.createElement("div", { ref: scroll, className: "dsb-scroll", "data-conversation-scroll": "", onScroll: () => {
+  return /* @__PURE__ */ import_react65.default.createElement("div", { className: "dsb-chat" }, /* @__PURE__ */ import_react65.default.createElement("div", { ref: scroll, className: "dsb-scroll", "data-conversation-scroll": "", onScroll: () => {
     const node = scroll.current;
     follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-  } }, /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, (view.cursor ?? view.searchCursor) !== null && /* @__PURE__ */ import_react64.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.loadEarlier(view.cursor ?? view.searchCursor) }, t(view.cursor ? "Load earlier" : "Find earlier messages")), view.items.map((item) => {
-    if (item.kind === "group") return /* @__PURE__ */ import_react64.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply });
+  } }, /* @__PURE__ */ import_react65.default.createElement("div", { className: "dsb-column" }, /* @__PURE__ */ import_react65.default.createElement("div", { className: "dsb-flow", role: "feed", "aria-label": room2?.name, "aria-busy": view.loading }, (view.cursor ?? view.searchCursor) !== null && /* @__PURE__ */ import_react65.default.createElement("button", { className: "bt-soft", onClick: () => refresh.current?.loadEarlier(view.cursor ?? view.searchCursor) }, t(view.cursor ? "Load earlier" : "Find earlier messages")), view.items.map((item) => {
+    if (item.kind === "group") return /* @__PURE__ */ import_react65.default.createElement(GroupReplies, { key: item.key, sessionId, callId: item.callId, done: true, content: item.content, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, filterReply: visibleGroupReply });
     if (item.kind === "post") {
       const text4 = stripHeader(contentText(item.content));
       if (!visibleGroupText(text4)) return null;
       const bot = roster.byId[item.botId] ?? { id: item.botId, name: item.name, color: "gray" };
-      return /* @__PURE__ */ import_react64.default.createElement(GroupMessage, { key: item.key, bot, text: text4, room: room2, roster, actions, time: item.time });
+      return /* @__PURE__ */ import_react65.default.createElement(GroupMessage, { key: item.key, bot, text: text4, room: room2, roster, actions, time: item.time });
     }
-    return /* @__PURE__ */ import_react64.default.createElement(ChatRows, { key: item.key, items: [item], sessionId: item.sessionId, roster, actions, useUi: hooks.useUi, clock: true });
-  }), rounds.filter((round) => !view.items.some((item) => item.callId === round.callId)).map((round) => /* @__PURE__ */ import_react64.default.createElement(GroupReplies, { key: round.callId, sessionId, callId: round.callId, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, liveRound: round })), error && /* @__PURE__ */ import_react64.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.retry() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react64.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
+    return /* @__PURE__ */ import_react65.default.createElement(ChatRows, { key: item.key, items: [item], sessionId: item.sessionId, roster, actions, useUi: hooks.useUi, clock: true });
+  }), rounds.filter((round) => !view.items.some((item) => item.callId === round.callId)).map((round) => /* @__PURE__ */ import_react65.default.createElement(GroupReplies, { key: round.callId, sessionId, callId: round.callId, done: false, roster, actions, useUi: hooks.useUi, useWork: hooks.useWork, showActivity: false, liveRound: round })), error && /* @__PURE__ */ import_react65.default.createElement("button", { className: "bt-soft", role: "alert", onClick: () => refresh.current?.retry() }, error, " · ", t("Try again")), /* @__PURE__ */ import_react65.default.createElement("div", { "data-group-running": "", hidden: active.length === 0 }, active.map((entry) => {
     const bot = roster.byId[entry.id];
     const label3 = entry.state === "ask" ? t("Waiting for your approval") : workPhrase(entry.doing);
-    return /* @__PURE__ */ import_react64.default.createElement("div", { key: entry.id, className: "bt-typing", "data-running-bot": entry.id, "data-resource-wait": entry.doing.resourceWait ? "" : void 0, role: "status" }, /* @__PURE__ */ import_react64.default.createElement(BotMark, { bot, size: 22, state: entry.state === "ask" ? "alert" : workState(entry.doing) }), /* @__PURE__ */ import_react64.default.createElement("span", { className: "bt-typing-text" }, /* @__PURE__ */ import_react64.default.createElement("span", { className: "bt-typing-label", title: entry.doing.resourceWait ? label3 : void 0 }, /* @__PURE__ */ import_react64.default.createElement(Shimmer, null, bot.name, " · ", label3, entry.doing.resourceWait ? "" : "…")), /* @__PURE__ */ import_react64.default.createElement(Elapsed, { at: entry.doing.since, className: "bt-typing-time" })));
-  }))))), /* @__PURE__ */ import_react64.default.createElement("div", { className: "dsb-composer-root" }, /* @__PURE__ */ import_react64.default.createElement(Composer, { sessionId, placeholder: t("Message {name}", { name: room2?.name ?? "" }), onSend: (text4, images, id) => actions.send(sessionId, text4, images, id), actions, useUi: hooks.useUi, useRoster: hooks.useRoster })));
+    return /* @__PURE__ */ import_react65.default.createElement("div", { key: entry.id, className: "bt-typing", "data-running-bot": entry.id, "data-resource-wait": entry.doing.resourceWait ? "" : void 0, role: "status" }, /* @__PURE__ */ import_react65.default.createElement(BotMark, { bot, size: 22, state: entry.state === "ask" ? "alert" : workState(entry.doing) }), /* @__PURE__ */ import_react65.default.createElement("span", { className: "bt-typing-text" }, /* @__PURE__ */ import_react65.default.createElement("span", { className: "bt-typing-label", title: entry.doing.resourceWait ? label3 : void 0 }, /* @__PURE__ */ import_react65.default.createElement(Shimmer, null, bot.name, " · ", label3, entry.doing.resourceWait ? "" : "…")), /* @__PURE__ */ import_react65.default.createElement(Elapsed, { at: entry.doing.since, className: "bt-typing-time" })));
+  }))))), /* @__PURE__ */ import_react65.default.createElement("div", { className: "dsb-composer-root" }, /* @__PURE__ */ import_react65.default.createElement(Composer, { sessionId, placeholder: t("Message {name}", { name: room2?.name ?? "" }), onSend: (text4, images, id) => actions.send(sessionId, text4, images, id), actions, useUi: hooks.useUi, useRoster: hooks.useRoster })));
 }
 
 // src/client/mek/native-question.jsx
-var import_react65 = __toESM(require("react"), 1);
+var import_react66 = __toESM(require("react"), 1);
 var noCard = { subscribe: () => () => {
 }, getSnapshot: () => null };
 function NativeQuestionCard({ pending }) {
-  const snapshot = (0, import_react65.useSyncExternalStore)(pending.subscribe ?? noCard.subscribe, pending.getSnapshot ?? noCard.getSnapshot);
+  const snapshot = (0, import_react66.useSyncExternalStore)(pending.subscribe ?? noCard.subscribe, pending.getSnapshot ?? noCard.getSnapshot);
   if (snapshot?.closed) return null;
-  if (Array.isArray(pending.review)) return pending.questions.map((question) => /* @__PURE__ */ import_react65.default.createElement(SettledQuestion, { key: question.id, question, answer: pending.review.find((answer) => answer.id === question.id) ?? { selected: [] } }));
-  return /* @__PURE__ */ import_react65.default.createElement(QuestionCard, { matched: pending });
+  if (Array.isArray(pending.review)) return pending.questions.map((question) => /* @__PURE__ */ import_react66.default.createElement(SettledQuestion, { key: question.id, question, answer: pending.review.find((answer) => answer.id === question.id) ?? { selected: [] } }));
+  return /* @__PURE__ */ import_react66.default.createElement(QuestionCard, { matched: pending });
 }
 function NativeQuestion({ useSessionStatus, sessionId }) {
   const pending = useSessionStatus((statuses) => statuses.get(sessionId)?.pendingInteraction);
   if (!pending || !["question", "plan-review"].includes(pending.kind) || !Array.isArray(pending.questions)) return null;
-  return /* @__PURE__ */ import_react65.default.createElement(NativeQuestionCard, { key: `${sessionId}:${pending.key}`, pending });
+  return /* @__PURE__ */ import_react66.default.createElement(NativeQuestionCard, { key: `${sessionId}:${pending.key}`, pending });
 }
 
 // src/client/mek/permissions.jsx
-var import_react66 = __toESM(require("react"), 1);
+var import_react67 = __toESM(require("react"), 1);
 function PermissionValue({ source }) {
-  const value = (0, import_react66.useSyncExternalStore)(source.subscribe, source.getSnapshot);
-  return /* @__PURE__ */ import_react66.default.createElement("span", { className: "mek-session-permission-value" }, value?.currentValue ? presetName(value.currentValue) : t("Unavailable"));
+  const value = (0, import_react67.useSyncExternalStore)(source.subscribe, source.getSnapshot);
+  return /* @__PURE__ */ import_react67.default.createElement("span", { className: "mek-session-permission-value" }, value?.currentValue ? presetName(value.currentValue) : t("Unavailable"));
 }
 function SessionPermissions({ ctx, sessionId }) {
-  const [attempt, setAttempt] = (0, import_react66.useState)(0);
-  const [state, setState] = (0, import_react66.useState)(null);
-  (0, import_react66.useEffect)(() => {
+  const [attempt, setAttempt] = (0, import_react67.useState)(0);
+  const [state, setState] = (0, import_react67.useState)(null);
+  (0, import_react67.useEffect)(() => {
     let active = true;
     let reference;
     setState(null);
@@ -23134,12 +23766,12 @@ function SessionPermissions({ ctx, sessionId }) {
       reference?.release();
     };
   }, [ctx, sessionId, attempt]);
-  if (state?.error) return /* @__PURE__ */ import_react66.default.createElement("div", { role: "alert", className: "bt-note" }, t("Could not load session permissions"), " ", /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", className: "bt-soft-sm", onClick: () => setAttempt((value) => value + 1) }, t("Retry")));
+  if (state?.error) return /* @__PURE__ */ import_react67.default.createElement("div", { role: "alert", className: "bt-note" }, t("Could not load session permissions"), " ", /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", className: "bt-soft-sm", onClick: () => setAttempt((value) => value + 1) }, t("Retry")));
   const open = () => {
     ctx.uiWorkspace.openSession(sessionId);
     ctx.layout.selectPanel(null);
   };
-  return /* @__PURE__ */ import_react66.default.createElement("div", { className: "mek-session-permissions" }, state?.source ? /* @__PURE__ */ import_react66.default.createElement(PermissionValue, { source: state.source }) : /* @__PURE__ */ import_react66.default.createElement("span", { className: "bt-note", role: "status" }, t("Loading session permissions…")), /* @__PURE__ */ import_react66.default.createElement("button", { type: "button", className: "mek-session-permission-open", disabled: !state?.source, onClick: open }, t("Set in DSH"), " ", /* @__PURE__ */ import_react66.default.createElement("span", { "aria-hidden": "true" }, "↗")));
+  return /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-session-permissions" }, state?.source ? /* @__PURE__ */ import_react67.default.createElement(PermissionValue, { source: state.source }) : /* @__PURE__ */ import_react67.default.createElement("span", { className: "bt-note", role: "status" }, t("Loading session permissions…")), /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", className: "mek-session-permission-open", disabled: !state?.source, onClick: open }, t("Set in DSH"), " ", /* @__PURE__ */ import_react67.default.createElement("span", { "aria-hidden": "true" }, "↗")));
 }
 var PERMISSION_CSS = `.mek-session-permissions{min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.mek-session-permission-value{font-size:13px}.mek-session-permission-open{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 10px;border:1px solid var(--bt-line);border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer}.mek-session-permission-open:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}.mek-session-permission-open:disabled{opacity:.5;cursor:default}.mek-session-permission-open:focus-visible,.mek-permission-defaults summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-permission-defaults{margin-top:12px}.mek-permission-defaults>summary{cursor:pointer;color:var(--bt-ink-2);font-size:12px}.mek-permission-defaults .bt-note{margin:8px 0}`;
 
@@ -23152,131 +23784,484 @@ function taskProgress(task, children) {
 }
 
 // src/client/mek/todos.jsx
-var import_react67 = __toESM(require("react"), 1);
+var import_react68 = __toESM(require("react"), 1);
 var text = (en, zh) => language().startsWith("zh") ? zh : en;
 var ended2 = (task) => ["completed", "cancelled"].includes(task.status);
 var label2 = (task) => ({ pending: text("To do", "待办"), waiting: text("Waiting for predecessors", "等待前置"), paused: text("Paused", "已暂停") })[task.status] ?? taskStatus(task.status);
 function StageProgress({ task, children, roster }) {
   const progress = taskProgress(task, children);
   const phases = { paused: text("Paused", "已暂停"), cancelled: text("Cancelled", "已取消"), completed: text("Accepted", "已验收"), blocked: text("Needs attention", "需要处理"), review: text("Checking results", "检查成员回报"), running: text("Members working", "成员执行中"), "final-review": text("Final acceptance", "等待整体验收"), waiting: text("Waiting for prerequisites or dispatch", "等待前置或安排") };
-  return /* @__PURE__ */ import_react67.default.createElement("section", { className: "mek-stage-progress", "aria-label": text("Task stages", "任务阶段") }, /* @__PURE__ */ import_react67.default.createElement("div", { role: "status" }, /* @__PURE__ */ import_react67.default.createElement("span", null, phases[progress.phase]), /* @__PURE__ */ import_react67.default.createElement("span", null, progress.accepted, "/", progress.total, " ", text("accepted", "已验收"))), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-stage-track", role: "progressbar", "aria-label": text("Accepted stages", "已验收阶段"), "aria-valuemin": 0, "aria-valuemax": progress.total, "aria-valuenow": progress.accepted }, /* @__PURE__ */ import_react67.default.createElement("span", { style: { width: `${100 * progress.accepted / progress.total}%` } })), /* @__PURE__ */ import_react67.default.createElement("ol", null, children.map((item, index) => /* @__PURE__ */ import_react67.default.createElement("li", { key: item.id, "data-state": item.status, title: `${item.title} · ${label2(item)}` }, /* @__PURE__ */ import_react67.default.createElement("span", { "aria-hidden": "true" }, item.status === "completed" ? "✓" : index + 1), /* @__PURE__ */ import_react67.default.createElement("span", null, item.title, /* @__PURE__ */ import_react67.default.createElement("small", null, item.worker ? `${roster.byId[item.worker]?.name ?? text("Member unavailable", "成员不可用")} · ` : "", label2(item)))))));
+  return /* @__PURE__ */ import_react68.default.createElement("section", { className: "mek-stage-progress", "aria-label": text("Task stages", "任务阶段") }, /* @__PURE__ */ import_react68.default.createElement("div", { role: "status" }, /* @__PURE__ */ import_react68.default.createElement("span", null, phases[task.status === "blocked" ? "blocked" : progress.phase]), /* @__PURE__ */ import_react68.default.createElement("span", null, progress.accepted, "/", progress.total, " ", text("accepted", "已验收"))), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-stage-track", role: "progressbar", "aria-label": text("Accepted stages", "已验收阶段"), "aria-valuemin": 0, "aria-valuemax": progress.total, "aria-valuenow": progress.accepted }, /* @__PURE__ */ import_react68.default.createElement("span", { style: { width: `${100 * progress.accepted / progress.total}%` } })), /* @__PURE__ */ import_react68.default.createElement("ol", null, children.map((item, index) => /* @__PURE__ */ import_react68.default.createElement("li", { key: item.id, "data-state": item.status, title: `${item.title} · ${label2(item)}` }, /* @__PURE__ */ import_react68.default.createElement("span", { "aria-hidden": "true" }, item.status === "completed" ? "✓" : index + 1), /* @__PURE__ */ import_react68.default.createElement("span", null, item.title, /* @__PURE__ */ import_react68.default.createElement("small", null, item.worker ? `${roster.byId[item.worker]?.name ?? text("Member unavailable", "成员不可用")} · ` : "", label2(item)))))));
 }
-function CardQuestion({ task, operation, busy }) {
-  const [answer, setAnswer] = import_react67.default.useState("");
-  const [error, setError] = import_react67.default.useState("");
+function CardQuestion({ task, operation, busy, draft }) {
+  const [answer, update] = import_react68.default.useState(() => draft?.read() ?? "");
+  const setAnswer = (value) => {
+    update(value);
+    draft?.write(value);
+  };
+  const [error, setError] = import_react68.default.useState("");
   const decision = task.decision;
   const submit = async (event) => {
     event.preventDefault();
     setError("");
     try {
       await operation(task, "answer", { decisionId: decision.id, answer: answer.trim() }, true);
+      draft?.clear();
     } catch (failure) {
       setError(failure.message);
     }
   };
-  return /* @__PURE__ */ import_react67.default.createElement("form", { className: "mek-task-review", onSubmit: submit }, /* @__PURE__ */ import_react67.default.createElement("strong", null, decision.question), decision.detail && /* @__PURE__ */ import_react67.default.createElement("p", null, decision.detail), decision.options?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-actions" }, decision.options.map((option, i) => {
+  return /* @__PURE__ */ import_react68.default.createElement("form", { className: "mek-task-review", onSubmit: submit }, /* @__PURE__ */ import_react68.default.createElement("strong", null, decision.question), decision.detail && /* @__PURE__ */ import_react68.default.createElement("p", null, decision.detail), decision.options?.length > 0 && /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-actions" }, decision.options.map((option, i) => {
     const value = typeof option === "string" ? option : option.label;
-    return value ? /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", key: i, disabled: busy, onClick: () => setAnswer(value) }, value) : null;
-  })), /* @__PURE__ */ import_react67.default.createElement("label", null, text("Your answer", "你的回复"), /* @__PURE__ */ import_react67.default.createElement("textarea", { value: answer, onChange: (event) => setAnswer(event.target.value), required: true, rows: 2 })), error && /* @__PURE__ */ import_react67.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react67.default.createElement("button", { type: "submit", disabled: busy || !answer.trim() }, text("Send answer", "发送回复"))));
+    return value ? /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", key: i, disabled: busy, onClick: () => setAnswer(value) }, value) : null;
+  })), /* @__PURE__ */ import_react68.default.createElement("label", null, text("Your answer", "你的回复"), /* @__PURE__ */ import_react68.default.createElement("textarea", { value: answer, onChange: (event) => setAnswer(event.target.value), required: true, rows: 2 })), error && /* @__PURE__ */ import_react68.default.createElement("p", { role: "alert" }, error), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-actions" }, task.startRequested && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "pause") }, text("Pause", "暂停")), /* @__PURE__ */ import_react68.default.createElement("button", { type: "submit", "data-primary": "", disabled: busy || !answer.trim() }, text("Send answer", "发送回复"))));
 }
-function TodoCard({ task, tasks, roster, busy, operation, child = false, initiallyOpen, ctx, onBoard = false, focusTaskId }) {
-  const [review, setReview] = import_react67.default.useState(null);
+function TodoCard(props) {
+  const [review, setReview] = import_react68.default.useState(null);
+  const current = review && props.tasks.find((item) => item.id === review.task.id);
+  return /* @__PURE__ */ import_react68.default.createElement(TodoRow, { ...props, review: current && !ended2(current) && !props.roster.readOnly ? review : null, setReview });
+}
+function TodoRow({ task, tasks, sheet, roster, busy, operation, child = false, initiallyOpen, ctx, onBoard = false, focusTaskId, openBoardTask, team, review, setReview }) {
+  const reviewing = review?.task.id === task.id;
+  const unfinished = child ? [] : tasks.filter((item) => item.id !== task.id && (item.rootId === task.id || item.parentId === task.id) && !ended2(item));
   const children = tasks.filter((item) => item.parentId === task.id).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   const attention = !ended2(task) && children.find((item) => ["blocked", "failed", "unknown", "needs_report", "review"].includes(item.status));
-  const finalReview = !task.paused && task.startRequested && children.length > 0 && children.every((item) => item.status === "completed");
+  const finalReview = !ended2(task) && task.status !== "blocked" && !task.paused && task.startRequested && children.length > 0 && children.every((item) => item.status === "completed");
+  const paused = task.paused || task.status === "paused";
+  const waitForParent = child && !tasks.find((item) => item.id === task.parentId)?.startRequested;
+  const boardReview = !paused && task.boardLink && (task.status === "review" || task.decision);
   const action = task.status === "needs_report" && task.assignment?.resultAt && task.assignment.result?.trim() ? "report" : task.status === "review" || finalReview ? "accept" : ["blocked", "failed"].includes(task.status) && ["blocked", "failed", "completed"].includes(task.assignment?.status) ? "retry" : void 0;
-  return /* @__PURE__ */ import_react67.default.createElement("details", { open: initiallyOpen, className: `mek-todo${child ? " mek-todo-child" : ""}`, "data-todo-id": task.id, "data-task-state": task.status }, /* @__PURE__ */ import_react67.default.createElement("summary", null, /* @__PURE__ */ import_react67.default.createElement("span", { className: "mek-todo-title" }, task.title), /* @__PURE__ */ import_react67.default.createElement("span", null, label2(attention ?? (finalReview && !ended2(task) ? { status: "review" } : task)))), /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-content" }, children.length > 0 && /* @__PURE__ */ import_react67.default.createElement(StageProgress, { task, children, roster }), task.criteria?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("details", { className: "mek-task-criteria" }, /* @__PURE__ */ import_react67.default.createElement("summary", null, text("Goal and acceptance", "目标与验收")), /* @__PURE__ */ import_react67.default.createElement("p", null, task.instruction), /* @__PURE__ */ import_react67.default.createElement("ul", null, task.criteria.map((criterion, index) => /* @__PURE__ */ import_react67.default.createElement("li", { key: index }, criterion)))), task.parentId && /* @__PURE__ */ import_react67.default.createElement("small", null, text("Assigned from a group task", "来自群任务的安排")), task.worker && /* @__PURE__ */ import_react67.default.createElement("small", null, roster.byId[task.worker]?.name ?? text("Member unavailable", "成员不可用")), task.reviewer && /* @__PURE__ */ import_react67.default.createElement("small", null, task.reviewer === "user" ? text("Reviewer: You", "由你验收") : text("Reviewer: Group coordinator", "由群管理员验收")), task.attachments?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("details", null, /* @__PURE__ */ import_react67.default.createElement("summary", null, text("Attachment references", "附件引用")), /* @__PURE__ */ import_react67.default.createElement("ul", null, task.attachments.map((item, i) => /* @__PURE__ */ import_react67.default.createElement("li", { key: i }, item)))), onBoard && task.decision && !roster.readOnly ? /* @__PURE__ */ import_react67.default.createElement(CardQuestion, { key: task.decision.id, task, busy, operation }) : typeof task.waitForUser === "string" && /* @__PURE__ */ import_react67.default.createElement("p", { role: "status" }, task.waitForUser), task.reason && /* @__PURE__ */ import_react67.default.createElement("p", { role: "status" }, task.reason), task.predecessors?.length > 0 && /* @__PURE__ */ import_react67.default.createElement("p", null, text("After: ", "前置："), task.predecessors.map((item) => `${item.title} · ${label2(item)}`).join(" / ")), task.instruction !== task.title && /* @__PURE__ */ import_react67.default.createElement("p", null, task.instruction), task.assignment?.report && /* @__PURE__ */ import_react67.default.createElement("p", null, /* @__PURE__ */ import_react67.default.createElement("strong", null, text("Member report", "成员回报")), /* @__PURE__ */ import_react67.default.createElement("br", null), task.assignment.report.summary, /* @__PURE__ */ import_react67.default.createElement("br", null), task.assignment.report.evidence), !task.assignment?.report && task.assignment?.result && /* @__PURE__ */ import_react67.default.createElement("p", null, task.assignment.result), ctx && task.assignment?.sessionId && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", className: "bt-soft", onClick: () => {
+  const question = onBoard && task.decision && !paused && !boardReview && !roster.readOnly && !ended2(task);
+  const interrupted = task.cancelledChildren > 0 && task.status === "blocked";
+  const report = task.assignment?.report;
+  const Container = sheet ? "article" : "details";
+  return /* @__PURE__ */ import_react68.default.createElement(Container, { open: sheet ? void 0 : initiallyOpen, className: `mek-todo${child ? " mek-todo-child" : ""}`, "data-todo-id": task.id, "data-task-state": task.status }, sheet ? sheet({
+    task,
+    todo: true,
+    busy,
+    unfinished: unfinished.length,
+    pending: !!review,
+    canRestoreChild: children.some((item) => item.canRestore),
+    status: interrupted ? task.status : attention?.status ?? (finalReview ? "final_review" : task.status),
+    scope: unfinished.map((item) => [item.id, item.revision]),
+    cancel: () => operation(task, "cancel", {}, true)
+  }) : /* @__PURE__ */ import_react68.default.createElement("summary", null, /* @__PURE__ */ import_react68.default.createElement("span", { className: "mek-todo-title" }, task.projectTitle && !child && /* @__PURE__ */ import_react68.default.createElement("small", null, task.projectTitle), task.title), /* @__PURE__ */ import_react68.default.createElement("span", null, label2(attention ?? (finalReview ? { status: "final_review" } : task)))), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-content" }, children.length > 0 && /* @__PURE__ */ import_react68.default.createElement(StageProgress, { task, children, roster }), !sheet && /* @__PURE__ */ import_react68.default.createElement("small", { className: "mek-task-meta" }, [
+    task.parentId && text("Group assignment", "群任务分派"),
+    task.worker && (roster.byId[task.worker]?.name ?? text("Member unavailable", "成员不可用")),
+    task.reviewer && (task.reviewer === "user" ? text("You review", "由你验收") : text("Coordinator reviews", "由群管理员验收"))
+  ].filter(Boolean).join(" · ")), question && !review ? /* @__PURE__ */ import_react68.default.createElement(
+    CardQuestion,
+    {
+      key: JSON.stringify([task.decision.id, task.revision]),
+      task,
+      busy,
+      operation,
+      draft: taskDraft(team, "answer", task.id, task.decision.id, task.decision.question)
+    }
+  ) : typeof task.waitForUser === "string" && /* @__PURE__ */ import_react68.default.createElement("p", { role: "status" }, task.waitForUser), task.assignment?.repeatedOutcome && /* @__PURE__ */ import_react68.default.createElement("p", { role: "status" }, text("No new evidence in consecutive attempts. Review the result and change approach before retrying.", "连续返工未增加证据，请核对已有结果并换一种方法。")), !ended2(task) && !paused && waitForParent ? /* @__PURE__ */ import_react68.default.createElement("p", { role: "status" }, text("Start the main task first.", "请先开始主任务。")) : task.queueReason && /* @__PURE__ */ import_react68.default.createElement("p", { role: "status" }, { manual: text("Manual start only", "等待手动开始"), capacity: text("Waiting for a free slot", "等待会话并发名额"), worker: text("Waiting for the assignee", "等待执行人空闲") }[task.queueReason]), task.reason && !(sheet && interrupted) && /* @__PURE__ */ import_react68.default.createElement("p", { role: "status" }, paused ? text("Dispatch paused. Existing operations may still be running.", "已暂停派工，已经开始的操作可能仍在运行。") : task.reason), task.predecessors?.length > 0 && /* @__PURE__ */ import_react68.default.createElement("p", null, text("After: ", "前置："), task.predecessors.map((item) => `${item.title} · ${label2(item)}`).join(" / ")), !sheet && task.instruction && task.instruction !== task.title && /* @__PURE__ */ import_react68.default.createElement("p", null, task.instruction), report && /* @__PURE__ */ import_react68.default.createElement("section", { className: "mek-task-report" }, /* @__PURE__ */ import_react68.default.createElement("strong", null, text("Member report", "成员回报")), /* @__PURE__ */ import_react68.default.createElement("p", null, report.summary), report.verification?.map((entry, i) => /* @__PURE__ */ import_react68.default.createElement("p", { key: i }, /* @__PURE__ */ import_react68.default.createElement("strong", null, entry.result === "passed" ? text("Passed", "通过") : entry.result === "failed" ? text("Failed", "未通过") : text("Unverified", "未验证"), " · ", entry.criterion), /* @__PURE__ */ import_react68.default.createElement("br", null), entry.evidence)), report.evidence && /* @__PURE__ */ import_react68.default.createElement(import_react68.default.Fragment, null, /* @__PURE__ */ import_react68.default.createElement("strong", null, text("Evidence", "交付证据")), /* @__PURE__ */ import_react68.default.createElement("p", null, report.evidence))), !report && task.assignment?.result && /* @__PURE__ */ import_react68.default.createElement("p", null, task.assignment.result), ctx && report?.artifacts?.length > 0 && /* @__PURE__ */ import_react68.default.createElement(Artifacts, { values: report.artifacts, sessionId: report.sourceSessionId ?? task.assignment.sessionId, ctx }), (!sheet || task.startRequested) && task.criteria?.length > 0 && !reviewing && !task.acceptance && /* @__PURE__ */ import_react68.default.createElement("details", { className: "mek-task-criteria" }, /* @__PURE__ */ import_react68.default.createElement("summary", null, text("Acceptance criteria", "验收要求"), " · ", task.criteria.length), /* @__PURE__ */ import_react68.default.createElement("ol", null, task.criteria.map((criterion, index) => /* @__PURE__ */ import_react68.default.createElement("li", { key: index }, criterion)))), (task.workDir || task.attachments?.length > 0 || ctx && task.assignment?.sessionId) && /* @__PURE__ */ import_react68.default.createElement("details", { className: "mek-task-execution" }, /* @__PURE__ */ import_react68.default.createElement("summary", null, text("Execution details", "执行信息")), task.workDir && /* @__PURE__ */ import_react68.default.createElement("p", null, text("Working directory", "工作目录"), " · ", task.workDir), task.attachments?.length > 0 && /* @__PURE__ */ import_react68.default.createElement(import_react68.default.Fragment, null, /* @__PURE__ */ import_react68.default.createElement("small", null, text("Attachment references", "附件引用")), /* @__PURE__ */ import_react68.default.createElement("ul", null, task.attachments.map((item, i) => /* @__PURE__ */ import_react68.default.createElement("li", { key: i }, item)))), ctx && task.assignment?.sessionId && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", className: "bt-soft", onClick: () => {
     ctx.uiWorkspace.openSession(task.assignment.sessionId);
     ctx.layout.selectPanel(null);
-  } }, text("Open execution session", "查看执行会话")), ctx && task.assignment?.report?.artifacts?.length > 0 && /* @__PURE__ */ import_react67.default.createElement(Artifacts, { values: task.assignment.report.artifacts, sessionId: task.assignment.report.sourceSessionId ?? task.assignment.sessionId, ctx }), onBoard && task.attemptHistory?.length > 1 && /* @__PURE__ */ import_react67.default.createElement("details", { className: "mek-board-attempts" }, /* @__PURE__ */ import_react67.default.createElement("summary", null, text("Previous attempts", "过往交付")), /* @__PURE__ */ import_react67.default.createElement("ol", null, task.attemptHistory.slice(0, -1).map((attempt) => /* @__PURE__ */ import_react67.default.createElement("li", { key: attempt.id }, /* @__PURE__ */ import_react67.default.createElement("span", null, taskStatus(attempt.status)), attempt.feedback && /* @__PURE__ */ import_react67.default.createElement("p", null, attempt.feedback), (attempt.report?.summary || attempt.result) && /* @__PURE__ */ import_react67.default.createElement("p", null, attempt.report?.summary ?? attempt.result), attempt.report?.evidence && /* @__PURE__ */ import_react67.default.createElement("p", null, attempt.report.evidence))))), task.acceptance && /* @__PURE__ */ import_react67.default.createElement("p", null, /* @__PURE__ */ import_react67.default.createElement("strong", null, text("Accepted with evidence", "已检查并验收")), /* @__PURE__ */ import_react67.default.createElement("br", null), task.acceptance.summary, /* @__PURE__ */ import_react67.default.createElement("br", null), task.acceptance.evidence), children.map((item) => /* @__PURE__ */ import_react67.default.createElement(
-    TodoCard,
+  } }, text("Open execution session", "查看执行会话"))), onBoard && task.attemptHistory?.length > 1 && /* @__PURE__ */ import_react68.default.createElement("details", { className: "mek-board-attempts" }, /* @__PURE__ */ import_react68.default.createElement("summary", null, text("Previous attempts", "过往交付")), /* @__PURE__ */ import_react68.default.createElement("ol", null, task.attemptHistory.slice(0, -1).map((attempt) => /* @__PURE__ */ import_react68.default.createElement("li", { key: attempt.id }, /* @__PURE__ */ import_react68.default.createElement("span", null, taskStatus(attempt.status)), attempt.feedback && /* @__PURE__ */ import_react68.default.createElement("p", null, attempt.feedback), (attempt.report?.summary || attempt.result) && /* @__PURE__ */ import_react68.default.createElement("p", null, attempt.report?.summary ?? attempt.result), attempt.report?.evidence && /* @__PURE__ */ import_react68.default.createElement("p", null, attempt.report.evidence))))), task.acceptance?.checks?.map((check, i) => /* @__PURE__ */ import_react68.default.createElement("p", { key: i }, /* @__PURE__ */ import_react68.default.createElement("strong", null, check.criterion), /* @__PURE__ */ import_react68.default.createElement("br", null), check.evidence)), task.acceptance && /* @__PURE__ */ import_react68.default.createElement("p", null, /* @__PURE__ */ import_react68.default.createElement("strong", null, text("Accepted with evidence", "已检查并验收")), /* @__PURE__ */ import_react68.default.createElement("br", null), task.acceptance.summary, /* @__PURE__ */ import_react68.default.createElement("br", null), task.acceptance.evidence), children.map((item) => /* @__PURE__ */ import_react68.default.createElement(
+    TodoRow,
     {
       key: item.id,
       task: item,
       tasks,
       roster,
       busy,
+      team,
+      review,
+      setReview,
       operation,
       ctx,
       onBoard,
-      initiallyOpen: focusTaskId === item.id,
+      openBoardTask,
+      initiallyOpen: focusTaskId === item.id || !!item.canRestore || !!item.autoHold && !item.startRequested && !ended2(item),
       child: true
     }
-  )), review && !ended2(task) && /* @__PURE__ */ import_react67.default.createElement(TaskReviewForm, { action: review.action, initialSummary: review.action === "report" ? review.task.assignment.result : "", criteria: review.action === "accept" ? review.task.criteria : void 0, submit: (values) => operation(review.task, review.action, values, true), close: () => setReview(null) }), !ended2(task) && !roster.readOnly && /* @__PURE__ */ import_react67.default.createElement("div", { className: "mek-todo-actions" }, onBoard && task.status === "review" && !review && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => setReview({ action: "revise", task }) }, reviewLabel("revise")), action && !review && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => setReview({ action, task }) }, reviewLabel(action)), !task.startRequested && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy || onBoard && (task.ready === false || task.paused), onClick: () => operation(task, "start") }, text("Start", "开始")), onBoard && task.startRequested && !task.workId && !children.length && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "unqueue") }, text("Return to to-do", "移回待办")), task.startRequested && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, task.paused ? "resume" : "pause") }, task.paused ? text("Resume", "继续") : text("Pause", "暂停")), !child && /* @__PURE__ */ import_react67.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "cancel") }, text("Cancel", "取消")))));
+  )), child && task.canRestore && !roster.readOnly && !review && /* @__PURE__ */ import_react68.default.createElement(import_react68.default.Fragment, null, /* @__PURE__ */ import_react68.default.createElement("p", null, text("Restoring returns this subtask to the to-do list. It will only run when you start it.", "恢复后回到待办，需手动开始。")), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-actions" }, /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "restore") }, text("Restore to to-do", "恢复为待办")))), reviewing && /* @__PURE__ */ import_react68.default.createElement(
+    TaskReviewForm,
+    {
+      action: review.action,
+      draft: taskDraft(team, "todo", task.id, review.task.revision, review.task.workId, review.task.assignment?.resultAt, review.action),
+      stale: task.revision !== review.task.revision || task.assignment?.resultAt !== review.task.assignment?.resultAt || task.workId !== review.task.workId || task.paused || !!boardReview,
+      pending: busy,
+      initialSummary: review.action === "report" ? review.task.assignment.result : "",
+      submit: (values) => operation(review.task, review.action, values, true),
+      close: () => setReview(null)
+    }
+  ), !ended2(task) && !roster.readOnly && !review && !question && /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-actions" }, boardReview && (openBoardTask ? /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", "data-primary": "", onClick: () => openBoardTask(task.boardLink) }, text("Review on project board", "在项目看板处理")) : /* @__PURE__ */ import_react68.default.createElement("p", null, text("Enable Project board to review this linked card.", "请启用项目看板以处理关联卡片。"))), !paused && !boardReview && action && /* @__PURE__ */ import_react68.default.createElement(
+    "button",
+    {
+      type: "button",
+      "data-primary": "",
+      disabled: busy,
+      "aria-haspopup": action === "accept" ? "dialog" : void 0,
+      onClick: () => action === "accept" ? team.actions.openReview(task, true) : setReview({ action, task })
+    },
+    reviewLabel(action)
+  ), !task.startRequested && !interrupted && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", "data-primary": sheet ? "" : void 0, disabled: busy || waitForParent || onBoard && (task.ready === false || paused), onClick: () => operation(task, "start") }, text("Start", "开始")), onBoard && task.canUnqueue && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, "unqueue") }, text("Return to to-do", "移回待办")), task.startRequested && (!paused || task.paused) && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => operation(task, task.paused ? "resume" : "pause") }, task.paused ? text("Resume", "继续") : text("Pause", "暂停")), !sheet && !child && /* @__PURE__ */ import_react68.default.createElement(
+    CancelTask,
+    {
+      key: JSON.stringify([task.id, task.revision, ...unfinished.map((item) => [item.id, item.revision])]),
+      task,
+      busy,
+      unfinished: unfinished.length,
+      cancel: () => operation(task, "cancel", {}, true)
+    }
+  ))));
 }
 var TODO_CSS = `.mek-todos{flex:none;font-size:12px;color:var(--bt-ink);padding:0 16px;min-width:0}.mek-todo-toggle{display:flex;justify-content:space-between;width:100%;max-width:900px;margin:auto;padding:6px 0;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer}.mek-todo-toggle span,.mek-todo-hint{color:var(--bt-ink-2)}.mek-todo-list{max-height:38vh;overflow:auto;max-width:900px;margin:auto;padding-bottom:8px}.mek-todo-create{display:flex;gap:6px;margin:6px 0}.mek-todo-create input{flex:1;min-width:0;padding:7px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:inherit;font:inherit}.mek-todos button{font:inherit;color:inherit;cursor:pointer}.mek-todo-create button,.mek-todo-actions button{padding:5px 10px;border:1px solid var(--bt-line);border-radius:8px;background:transparent}.mek-todos button:disabled{opacity:.5;cursor:default}.mek-todos button:focus-visible,.mek-todos summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-todo{border:1px solid var(--bt-line);border-radius:10px;margin:5px 0;min-width:0}.mek-todo summary{display:flex;align-items:flex-start;gap:10px;padding:8px;cursor:pointer}.mek-todo summary>span:last-child{flex:none;color:var(--bt-ink-2)}.mek-todo-title{flex:1;min-width:0;overflow-wrap:anywhere}.mek-todo-content{padding:0 8px 8px;overflow-wrap:anywhere}.mek-todo-content p{white-space:pre-wrap}.mek-todo-content small{display:block;color:var(--bt-ink-2)}.mek-todo-actions{display:flex;flex-wrap:wrap;gap:6px}.mek-todo-child{margin-left:4px}`;
 var TASK_PROGRESS_CSS = `.mek-stage-progress{margin:0 0 12px;min-width:0}.mek-stage-progress>div:first-child{display:flex;justify-content:space-between;gap:8px;color:var(--bt-ink-2)}.mek-stage-progress>div:first-child>span:last-child{flex:none}.mek-stage-track{height:3px;background:var(--bt-hover);border-radius:4px;margin:8px 0}.mek-stage-track>span{display:block;height:100%;border-radius:inherit;background:var(--bt-accent)}.mek-stage-progress ol{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.mek-stage-progress li{display:flex;align-items:flex-start;gap:6px;flex:1 1 110px;min-width:0;max-width:100%}.mek-stage-progress li>span:first-child{flex:none;width:18px;height:18px;border:1px solid var(--bt-line);border-radius:50%;text-align:center;font-variant-numeric:tabular-nums}.mek-stage-progress li[data-state=completed]>span:first-child{color:var(--bt-accent);border-color:currentColor}.mek-stage-progress li>span:last-child{min-width:0;overflow-wrap:anywhere}.mek-stage-progress small{font-size:11px}.mek-task-criteria{margin-bottom:10px}.mek-task-criteria>summary{font-size:12px;padding:4px 0;color:var(--bt-ink-2)}`;
 
+// src/client/mek/schedule-time.js
+function ruleTime(when4, locale) {
+  const zh = locale.startsWith("zh");
+  const zone = when4.timeZone === "" ? "UTC" : when4.timeZone ?? "Asia/Shanghai";
+  if (when4.kind === "every" && Number(when4.minutes) > 0) return zh ? `每 ${when4.minutes} 分钟` : `Every ${when4.minutes} min`;
+  if (!["daily", "weekly", "at"].includes(when4.kind)) return zh ? "自定义周期" : "Custom recurrence";
+  if (when4.kind === "at") return occurrence(when4.at, zone, locale);
+  const days = [...new Set(Array.isArray(when4.weekdays) ? when4.weekdays.map(Number) : [])].filter((day) => Number.isInteger(day) && day >= 1 && day <= 7).sort();
+  const names = days.map((day) => new Date(Date.UTC(2024, 0, day)).toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" }));
+  const pattern = when4.kind === "weekly" ? names.join(zh ? "、" : ", ") || (zh ? "每周" : "Weekly") : zh ? "每天" : "Daily";
+  return [pattern, when4.time, zone].filter(Boolean).join(" ");
+}
+function occurrence(time, zone, locale, local = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  if (zone === "") zone = "UTC";
+  const date = new Date(time);
+  if (!Number.isFinite(date.getTime())) return "—";
+  const show2 = (timeZone) => date.toLocaleString(locale, { timeZone, dateStyle: "short", timeStyle: "short" }) + " " + timeZone;
+  const here = show2(local);
+  if (!zone || zone === local) return here;
+  try {
+    return show2(zone) + " · " + here;
+  } catch {
+    return here;
+  }
+}
+
 // src/client/mek/todo-schedules.jsx
-var import_react68 = __toESM(require("react"), 1);
+var import_react69 = __toESM(require("react"), 1);
 var text2 = (en, zh) => language().startsWith("zh") ? zh : en;
 function scheduleSummary(rule) {
   const when4 = rule.when ?? {};
-  const time = when4.kind === "at" ? new Date(when4.at).toLocaleString(void 0, { timeZone: "Asia/Shanghai" }) : `${when4.kind === "weekly" ? text2("Weekly", "每周") : text2("Daily", "每天")} ${when4.time ?? ""}`;
   const action = { reminder: text2("Remind", "提醒"), todo: text2("Create a to-do", "生成待办"), execute: text2("Arrange work", "安排执行") }[rule.action];
-  if (when4.kind === "rrule") return `${text2("Custom recurrence", "自定义周期")} · ${action}`;
-  return `${time} · ${action} · ${text2("Beijing time", "北京时间")}`;
+  return [ruleTime(when4, language()), action].join(" · ");
 }
 function ScheduleCard({ rule, busy, mutate, initiallyOpen }) {
-  return /* @__PURE__ */ import_react68.default.createElement("details", { open: initiallyOpen, className: "mek-todo mek-schedule-card", "data-rule-id": rule.id }, /* @__PURE__ */ import_react68.default.createElement("summary", null, /* @__PURE__ */ import_react68.default.createElement("span", { className: "mek-todo-title" }, rule.title, /* @__PURE__ */ import_react68.default.createElement("small", null, scheduleSummary(rule))), /* @__PURE__ */ import_react68.default.createElement("span", null, rule.state === "unknown" ? text2("Needs checking", "待核对") : rule.state === "ended" ? text2("Ended", "已结束") : rule.state === "cancelled" ? text2("Cancelled", "已取消") : rule.enabled ? text2("Planned", "计划中") : text2("Paused", "已暂停"))), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-todo-content" }, rule.nextAt && /* @__PURE__ */ import_react68.default.createElement("p", null, text2("Next: ", "下次："), new Date(rule.nextAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" })), rule.error && /* @__PURE__ */ import_react68.default.createElement("p", { role: "alert" }, rule.error), rule.instances?.slice(-3).map((instance) => /* @__PURE__ */ import_react68.default.createElement("small", { key: instance.id }, new Date(instance.scheduledAt).toLocaleString(void 0, { timeZone: "Asia/Shanghai" }), " · ", instance.reason ?? instance.status, instance.notification === "unknown" ? text2(" · delivery needs checking", " · 送达待核对") : "")), !["ended", "cancelled"].includes(rule.state) && /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: () => void mutate(`mek-todo-schedule-${rule.enabled ? "pause" : "resume"}`, { id: rule.id, revision: rule.revision ?? 1, expectedUpdatedAt: rule.bindings?.[0]?.updatedAt ?? null }) }, rule.enabled ? text2("Pause plan", "暂停计划") : text2("Resume plan", "恢复计划"))));
+  return /* @__PURE__ */ import_react69.default.createElement("details", { open: initiallyOpen, className: "mek-todo mek-schedule-card", "data-rule-id": rule.id }, /* @__PURE__ */ import_react69.default.createElement("summary", null, /* @__PURE__ */ import_react69.default.createElement("span", { className: "mek-todo-title" }, rule.title, /* @__PURE__ */ import_react69.default.createElement("small", null, scheduleSummary(rule))), /* @__PURE__ */ import_react69.default.createElement("span", null, rule.state === "unknown" ? text2("Needs checking", "待核对") : rule.state === "ended" ? text2("Ended", "已结束") : rule.state === "cancelled" ? text2("Cancelled", "已取消") : rule.enabled ? text2("Planned", "计划中") : text2("Paused", "已暂停"))), /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-todo-content" }, rule.nextAt && /* @__PURE__ */ import_react69.default.createElement("p", null, text2("Next: ", "下次："), occurrence(rule.nextAt, rule.when?.timeZone, language())), rule.error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, rule.error), rule.instances?.slice(-3).map((instance) => /* @__PURE__ */ import_react69.default.createElement("small", { key: instance.id }, occurrence(instance.scheduledAt, rule.when?.timeZone, language()), " · ", instance.reason ?? instance.status, instance.notification === "unknown" ? text2(" · delivery needs checking", " · 送达待核对") : "")), !["ended", "cancelled"].includes(rule.state) && /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", disabled: busy, onClick: () => void mutate(`mek-todo-schedule-${rule.enabled ? "pause" : "resume"}`, { id: rule.id, revision: rule.revision ?? 1, expectedUpdatedAt: rule.bindings?.[0]?.updatedAt ?? null }) }, rule.enabled ? text2("Pause plan", "暂停计划") : text2("Resume plan", "恢复计划"))));
 }
-function TaskEditForm({ target, busy, save, close, workers = [], predecessors = [], existing, defaultWorker }) {
-  const [title, setTitle] = (0, import_react68.useState)(existing?.title ?? "");
-  const [instruction, setInstruction] = (0, import_react68.useState)(existing?.instruction ?? "");
-  const [worker, setWorker] = (0, import_react68.useState)(existing?.worker ?? "");
-  const [criteria, setCriteria] = (0, import_react68.useState)(existing?.criteria?.join("\n") ?? "");
-  const [reviewer, setReviewer] = (0, import_react68.useState)(existing?.reviewer ?? "user");
-  const [manual, setManual] = (0, import_react68.useState)(existing?.autoHold === true);
-  const [attachments, setAttachments] = (0, import_react68.useState)(existing?.attachments?.join("\n") ?? "");
-  const [dependencies, setDependencies] = (0, import_react68.useState)(() => existing?.dependencies ?? existing?.predecessors?.map((item) => item.id) ?? []);
-  const request = (0, import_react68.useRef)(null), submitting = (0, import_react68.useRef)(false);
-  const field = (setter) => (event) => {
-    setter(event.target.value);
+function TaskEditForm({ draft, target, busy, save, close, workers = [], predecessors = [], existing, options, defaultWorker }) {
+  const base = (0, import_react69.useRef)(existing).current;
+  const conflict = existing?.id !== base?.id || existing?.revision !== base?.revision;
+  const card = !base || base.boardCard === true;
+  const original = (0, import_react69.useRef)(draft).current;
+  const [values, setValues] = (0, import_react69.useState)(() => original?.read() ?? {
+    projectId: options?.bound ?? "",
+    title: existing?.title ?? "",
+    instruction: existing?.instruction ?? "",
+    worker: existing?.worker ?? "",
+    criteria: existing?.criteria?.join("\n") ?? "",
+    manual: !existing || existing.autoHold === true,
+    attachments: existing?.attachments?.join("\n") ?? "",
+    dependencies: existing?.dependencies ?? existing?.predecessors?.map((item) => item.id) ?? []
+  });
+  const { projectId, title, instruction, worker, criteria, manual, attachments, dependencies } = values;
+  const reviewer = existing?.reviewer ?? "user";
+  const request = (0, import_react69.useRef)(values.requestId), submitting = (0, import_react69.useRef)(false);
+  const update = (key, value) => {
+    const next = { ...values, [key]: value, requestId: void 0 };
     request.current = null;
+    setValues(next);
+    original?.write(next);
+  };
+  const field = (key) => (event) => update(key, event.target.value);
+  const dismiss = () => {
+    original?.clear();
+    close();
   };
   const submit = async (event) => {
     event.preventDefault();
-    if (submitting.current) return;
+    if (conflict || busy || submitting.current || !title.trim()) return;
     submitting.current = true;
     request.current ??= crypto.randomUUID();
+    original?.write({ ...values, requestId: request.current });
     try {
       const result = await save("mek-todo-plan", {
         target,
+        ...projectId && { projectId },
         requestId: request.current,
-        id: existing.id,
-        revision: existing.revision,
+        id: base?.id,
+        revision: base?.revision,
         title: title.trim(),
         instruction: instruction.trim() || title.trim(),
-        boardCard: true,
-        ...worker || defaultWorker ? { worker: worker || defaultWorker } : {},
+        boardCard: card,
+        ...card && (worker || defaultWorker) ? { worker: worker || defaultWorker } : {},
         criteria: criteria.split("\n").map((item) => item.trim()).filter(Boolean),
         attachments: attachments.split("\n").map((item) => item.trim()).filter(Boolean),
         dependencies,
         reviewer,
         autoHold: manual
       });
-      if (result) close();
+      if (result) dismiss();
     } finally {
       submitting.current = false;
     }
   };
-  return /* @__PURE__ */ import_react68.default.createElement("form", { className: "mek-plan-form", onSubmit: submit }, /* @__PURE__ */ import_react68.default.createElement("label", null, text2("What needs doing?", "要做什么"), /* @__PURE__ */ import_react68.default.createElement("input", { autoFocus: true, required: true, maxLength: 120, "aria-label": text2("Card title", "卡片标题"), placeholder: text2("Describe one thing to do", "用一句话描述事项"), value: title, onChange: field(setTitle) })), /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Instructions", "任务说明"), /* @__PURE__ */ import_react68.default.createElement("textarea", { rows: 3, value: instruction, onChange: field(setInstruction) })), workers.length > 0 && /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Assignee", "执行人"), /* @__PURE__ */ import_react68.default.createElement("select", { value: worker, onChange: field(setWorker) }, /* @__PURE__ */ import_react68.default.createElement("option", { value: "" }, text2("Conversation owner", "会话负责人")), workers.map((item) => /* @__PURE__ */ import_react68.default.createElement("option", { key: item.id, value: item.id }, item.name)))), workers.length > 0 && /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Reviewer", "验收人"), /* @__PURE__ */ import_react68.default.createElement("select", { value: reviewer, onChange: field(setReviewer) }, /* @__PURE__ */ import_react68.default.createElement("option", { value: "user" }, text2("You", "你")), /* @__PURE__ */ import_react68.default.createElement("option", { value: "coordinator" }, text2("Group coordinator", "群管理员")))), /* @__PURE__ */ import_react68.default.createElement("label", { className: "mek-board-hold" }, /* @__PURE__ */ import_react68.default.createElement("input", { type: "checkbox", checked: manual, onChange: (event) => {
-    setManual(event.currentTarget.checked);
-    request.current = null;
-  } }), text2("Start this card manually", "这张卡片手动开始")), /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Attachment references", "附件引用"), /* @__PURE__ */ import_react68.default.createElement("textarea", { rows: 2, value: attachments, onChange: field(setAttachments), placeholder: text2("One file path or URL per line", "每行一个文件路径或链接") })), /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Acceptance criteria", "验收要求"), /* @__PURE__ */ import_react68.default.createElement("textarea", { rows: 2, value: criteria, onChange: field(setCriteria), placeholder: text2("One criterion per line", "每行一条验收要求") })), predecessors.length > 0 && /* @__PURE__ */ import_react68.default.createElement("label", null, text2("Prerequisites", "前置卡片"), /* @__PURE__ */ import_react68.default.createElement("select", { multiple: true, value: dependencies, onChange: (event) => {
-    setDependencies([...event.currentTarget.selectedOptions].map((option) => option.value));
-    request.current = null;
-  } }, predecessors.map((item) => /* @__PURE__ */ import_react68.default.createElement("option", { key: item.id, value: item.id }, item.title)))), /* @__PURE__ */ import_react68.default.createElement("div", { className: "mek-plan-actions" }, /* @__PURE__ */ import_react68.default.createElement("button", { type: "button", disabled: busy, onClick: close }, text2("Cancel", "取消")), /* @__PURE__ */ import_react68.default.createElement("button", { type: "submit", disabled: busy || !title.trim() }, text2("Save card", "保存卡片"))));
+  return /* @__PURE__ */ import_react69.default.createElement("form", { className: "mek-plan-form", onSubmit: submit }, conflict && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, text2("Task changed elsewhere. Copy your draft, then discard it and reopen to read the latest version.", "任务已在别处更新。请复制需要保留的草稿，放弃后重新打开最新版本。")), options?.projects.length > 0 && /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Project", "所属项目"), /* @__PURE__ */ import_react69.default.createElement("select", { required: true, value: projectId, onChange: field("projectId") }, /* @__PURE__ */ import_react69.default.createElement("option", { value: "" }, text2("Choose a project", "选择项目")), options.projects.map((item) => /* @__PURE__ */ import_react69.default.createElement("option", { key: item.id, value: item.id }, item.title)))), /* @__PURE__ */ import_react69.default.createElement("label", null, text2("What needs doing?", "要做什么"), /* @__PURE__ */ import_react69.default.createElement("input", { autoFocus: true, required: true, maxLength: 120, "aria-label": text2("Card title", "卡片标题"), placeholder: text2("Describe one thing to do", "用一句话描述事项"), value: title, onChange: field("title") })), /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Instructions", "任务说明"), /* @__PURE__ */ import_react69.default.createElement("textarea", { rows: 3, value: instruction, onChange: field("instruction") })), card && /* @__PURE__ */ import_react69.default.createElement(import_react69.default.Fragment, null, workers.length > 0 && /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Assignee", "执行人"), /* @__PURE__ */ import_react69.default.createElement("select", { value: worker, onChange: field("worker") }, /* @__PURE__ */ import_react69.default.createElement("option", { value: "" }, text2("Conversation owner", "会话负责人")), workers.map((item) => /* @__PURE__ */ import_react69.default.createElement("option", { key: item.id, value: item.id }, item.name)))), workers.length > 0 && base && /* @__PURE__ */ import_react69.default.createElement("small", null, reviewer === "user" ? text2("You accept this card on the board.", "这张卡片由你在看板验收。") : text2("Reviewer: Group coordinator", "由群管理员验收")), /* @__PURE__ */ import_react69.default.createElement("label", { className: "mek-board-hold" }, /* @__PURE__ */ import_react69.default.createElement("input", { type: "checkbox", checked: manual, onChange: (event) => {
+    update("manual", event.currentTarget.checked);
+  } }), text2("Start this card manually", "这张卡片手动开始")), /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Attachment references", "附件引用"), /* @__PURE__ */ import_react69.default.createElement("textarea", { rows: 2, value: attachments, onChange: field("attachments"), placeholder: text2("One file path or URL per line", "每行一个文件路径或链接") }))), /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Acceptance criteria", "验收要求"), /* @__PURE__ */ import_react69.default.createElement("textarea", { rows: 2, value: criteria, onChange: field("criteria"), placeholder: text2("One criterion per line", "每行一条验收要求") })), predecessors.length > 0 && /* @__PURE__ */ import_react69.default.createElement("label", null, text2("Prerequisites", "前置卡片"), /* @__PURE__ */ import_react69.default.createElement("select", { multiple: true, value: dependencies, onChange: (event) => {
+    update("dependencies", [...event.currentTarget.selectedOptions].map((option) => option.value));
+  } }, predecessors.map((item) => /* @__PURE__ */ import_react69.default.createElement("option", { key: item.id, value: item.id }, item.title)))), /* @__PURE__ */ import_react69.default.createElement("div", { className: "mek-plan-actions" }, /* @__PURE__ */ import_react69.default.createElement("button", { type: "button", disabled: busy, onClick: dismiss }, text2("Discard draft", "放弃草稿")), /* @__PURE__ */ import_react69.default.createElement("button", { type: "submit", disabled: busy || conflict || !title.trim() }, base ? text2("Save card", "保存卡片") : text2("Create task", "创建任务"))));
 }
 var TODO_SCHEDULE_CSS = `.mek-plan-form{display:flex;flex-direction:column;gap:12px;margin:12px 0 16px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card)}.mek-plan-form label{display:flex;flex-direction:column;gap:6px;color:var(--bt-ink-2);font-size:12px}.mek-plan-form input,.mek-plan-form select,.mek-plan-form textarea{box-sizing:border-box;width:100%;min-width:0;padding:8px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-main);color:var(--bt-ink);font:inherit}.mek-plan-form label.mek-board-hold{flex-direction:row;align-items:center}.mek-plan-form .mek-board-hold input{width:auto}.mek-plan-actions{display:flex;justify-content:flex-end;gap:8px}.mek-plan-actions button,.mek-schedule-card button{padding:6px 10px;border:1px solid var(--bt-line);border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer}.mek-schedule-card small{display:block;margin-top:4px;color:var(--bt-ink-2);font-size:11px;line-height:16px;overflow-wrap:anywhere}`;
 
+// src/client/mek/task-sheet.jsx
+var import_react70 = __toESM(require("react"), 1);
+function ActionIcon({ cancel }) {
+  return /* @__PURE__ */ import_react70.default.createElement("svg", { width: "18", height: "18", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeLinejoin: "round", strokeLinecap: "round", "aria-hidden": "true" }, cancel ? /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement("circle", { cx: "10", cy: "10", r: "7" }), /* @__PURE__ */ import_react70.default.createElement("path", { d: "M5 5l10 10" })) : /* @__PURE__ */ import_react70.default.createElement("path", { d: "M2.5 3.5h15v4h-15zM4 7.5v9h12v-9M8 11h4" }));
+}
+function ActionDialog({ children, close, title }) {
+  const ref = (0, import_react70.useRef)(null);
+  (0, import_react70.useLayoutEffect)(() => {
+    const node = ref.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return /* @__PURE__ */ import_react70.default.createElement(
+    "dialog",
+    {
+      ref,
+      className: "mek-review-dialog mek-sheet-dialog",
+      "aria-label": title,
+      onCancel: (event) => {
+        event.preventDefault();
+        close();
+      }
+    },
+    children
+  );
+}
+function TaskActions({ task, team, busy, cancel, unfinished, edit, archive }) {
+  const [active, setActive] = (0, import_react70.useState)("");
+  const trigger = (0, import_react70.useRef)(null);
+  const popover = (0, import_react70.useRef)(null);
+  const close = () => {
+    if (!busy) {
+      setActive("");
+      requestAnimationFrame(() => trigger.current?.focus());
+    }
+  };
+  (0, import_react70.useLayoutEffect)(() => {
+    if (active !== "menu") return;
+    const menu = popover.current;
+    menu.querySelector("button")?.focus();
+    const away = (event) => {
+      if (menu.isConnected && !menu.contains(event.target) && !trigger.current?.contains(event.target)) setActive("");
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("focusin", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
+    };
+  }, [active]);
+  const keys = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const items = [...popover.current.querySelectorAll("button")];
+    const next = items.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1);
+    items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (next + items.length) % items.length].focus();
+  };
+  const more = copy2("More actions", "更多操作");
+  return /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-actions" }, /* @__PURE__ */ import_react70.default.createElement(
+    "button",
+    {
+      type: "button",
+      "aria-label": more,
+      title: more,
+      "aria-haspopup": "menu",
+      "aria-expanded": active === "menu",
+      disabled: busy,
+      ref: trigger,
+      onClick: () => setActive(active ? "" : "menu")
+    },
+    /* @__PURE__ */ import_react70.default.createElement(DotsIcon, null)
+  ), active === "menu" && /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-menu", role: "menu", "aria-label": more, ref: popover, onKeyDown: keys }, edit && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", role: "menuitem", onClick: () => {
+    close();
+    edit();
+  } }, /* @__PURE__ */ import_react70.default.createElement(PencilIcon, null), copy2("Edit task", "编辑任务")), archive && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", role: "menuitem", onClick: () => setActive("archive") }, /* @__PURE__ */ import_react70.default.createElement(ActionIcon, null), copy2("Archive task", "归档任务")), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", role: "menuitem", "data-danger": "", onClick: () => setActive("cancel") }, /* @__PURE__ */ import_react70.default.createElement(ActionIcon, { cancel: true }), copy2("Cancel entire task", "取消整个任务"))), active === "cancel" && /* @__PURE__ */ import_react70.default.createElement(ActionDialog, { title: copy2("Cancel entire task", "取消整个任务"), close }, /* @__PURE__ */ import_react70.default.createElement(CancelConfirmation, { task, busy, cancel, unfinished, back: close })), active === "archive" && archive && /* @__PURE__ */ import_react70.default.createElement(ActionDialog, { title: copy2("Archive task", "归档任务"), close }, /* @__PURE__ */ import_react70.default.createElement("h2", null, task.title || task.summary), /* @__PURE__ */ import_react70.default.createElement(
+    TaskReviewForm,
+    {
+      action: "archive",
+      close,
+      pending: busy,
+      draft: taskDraft(team, "legacy", task.id, task.updatedAt, "archive"),
+      submit: archive
+    }
+  )));
+}
+function TaskBar({ back, close, hasStrip, children, editing, title }) {
+  const detail = copy2("Conversation details", "会话详情");
+  return /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-bar" }, /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", title: detail, "aria-label": detail, onClick: back }, /* @__PURE__ */ import_react70.default.createElement(ChevronLeftIcon, null)), /* @__PURE__ */ import_react70.default.createElement("strong", { title }, title || (editing ? copy2("Edit task", "编辑任务") : copy2("Task details", "任务详情"))), children, !hasStrip && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", "aria-label": copy2("Close details", "关闭详情"), onClick: close }, /* @__PURE__ */ import_react70.default.createElement(CloseIcon, null)));
+}
+function TaskHeading({ task, roster, team, navigation, status, pending, loading, todo, edit, archive, canRestoreChild, ...options }) {
+  const owner = roster.byId[task.coordinator ?? task.botId ?? task.owner];
+  const worker = roster.byId[task.worker];
+  const title = task.title || task.summary || copy2("Task", "任务");
+  const heading = (0, import_react70.useRef)(null);
+  const [pinned, setPinned] = (0, import_react70.useState)(false);
+  (0, import_react70.useLayoutEffect)(() => {
+    const root = heading.current?.closest(".mek-task-drawer");
+    if (!root || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setPinned(!entry.isIntersecting && entry.boundingClientRect.top < root.getBoundingClientRect().top + 60);
+    }, { root, rootMargin: "-56px 0px 0px" });
+    observer.observe(heading.current);
+    return () => observer.disconnect();
+  }, []);
+  const goal = (todo ? task.instruction : task.goal)?.trim();
+  const state = status ?? task.status;
+  const result = !todo && ["completed", "archived"].includes(state) && task.summary?.trim();
+  const time = new Date(task.createdAt ?? 0);
+  const unassigned = state === "needs_start" && !roster.readOnly;
+  const interrupted = task.cancelledChildren > 0 && task.status === "blocked";
+  const goToChat = (event) => {
+    const input = event.currentTarget.closest(".mek-bot-scene")?.querySelector(".dsb-main textarea[data-composer-input]");
+    navigation.close();
+    input?.focus({ preventScroll: true });
+  };
+  return /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement(TaskBar, { ...navigation, title: pinned ? title : void 0 }, !loading && !pending && !roster.readOnly && !isEnded(task) && /* @__PURE__ */ import_react70.default.createElement(
+    TaskActions,
+    {
+      key: JSON.stringify([task.id, task.revision, task.updatedAt, options.scope]),
+      task,
+      team,
+      edit,
+      archive: task.canArchive && archive,
+      ...options
+    }
+  )), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-intro" }, /* @__PURE__ */ import_react70.default.createElement("h2", { ref: heading, tabIndex: -1 }, title), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-meta" }, /* @__PURE__ */ import_react70.default.createElement("span", { className: "mek-sheet-status", "data-state": state }, taskStatus(state)), owner && /* @__PURE__ */ import_react70.default.createElement("span", { title: copy2("Owner", "负责人") }, /* @__PURE__ */ import_react70.default.createElement(BotMark, { bot: owner, size: 18 }), owner.name), worker && worker !== owner && /* @__PURE__ */ import_react70.default.createElement("span", { title: copy2("Assignee", "执行人") }, copy2("Assigned to ", "执行人 "), worker.name), time > 0 && /* @__PURE__ */ import_react70.default.createElement("time", { title: copy2("Created", "创建时间"), dateTime: time.toISOString() }, /* @__PURE__ */ import_react70.default.createElement(ClockIcon, null), when3(time)), todo && task.reviewer && /* @__PURE__ */ import_react70.default.createElement("span", null, task.reviewer === "user" ? copy2("You review", "由你验收") : copy2("Coordinator reviews", "由群管理员验收")), task.projectTitle && /* @__PURE__ */ import_react70.default.createElement("span", null, task.projectTitle))), !loading && /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-sheet-info" }, result && result !== title.trim() && result !== goal && /* @__PURE__ */ import_react70.default.createElement("section", { className: "mek-sheet-result" }, /* @__PURE__ */ import_react70.default.createElement("h3", null, copy2("Delivery summary", "交付结论")), /* @__PURE__ */ import_react70.default.createElement("p", null, result)), goal && goal !== title.trim() && /* @__PURE__ */ import_react70.default.createElement("section", null, /* @__PURE__ */ import_react70.default.createElement("h3", null, copy2("Objective", "任务目标")), /* @__PURE__ */ import_react70.default.createElement("p", null, goal)), unassigned && /* @__PURE__ */ import_react70.default.createElement("section", { className: "mek-sheet-next" }, /* @__PURE__ */ import_react70.default.createElement(ChatsIcon, null), /* @__PURE__ */ import_react70.default.createElement("div", null, /* @__PURE__ */ import_react70.default.createElement("strong", null, copy2("Next step", "安排执行")), /* @__PURE__ */ import_react70.default.createElement("p", null, copy2("Ask the owner to assign the work in chat.", "在会话中告诉负责人如何分派任务。"))), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", onClick: goToChat }, copy2("Back to chat", "回到会话"))), interrupted && /* @__PURE__ */ import_react70.default.createElement("section", { className: "mek-sheet-next", role: "status" }, /* @__PURE__ */ import_react70.default.createElement(ChatsIcon, null), /* @__PURE__ */ import_react70.default.createElement("div", null, /* @__PURE__ */ import_react70.default.createElement("strong", null, copy2(`${task.cancelledChildren} cancelled subtasks`, `已取消 ${task.cancelledChildren} 个子任务`)), /* @__PURE__ */ import_react70.default.createElement("p", null, canRestoreChild && !roster.readOnly ? copy2("Restore the unstarted steps below or replan in chat.", "可在下方恢复未执行的子任务，或回到会话重新安排。") : copy2("Cancelled work cannot count toward acceptance. The owner needs to replan.", "取消的子任务不能计入验收，需由负责人重新安排。"))), !roster.readOnly && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", onClick: goToChat }, copy2("Back to chat", "回到会话"))), (!todo || !task.startRequested) && task.criteria?.length > 0 && /* @__PURE__ */ import_react70.default.createElement("section", null, /* @__PURE__ */ import_react70.default.createElement("h3", null, copy2("Acceptance criteria", "验收要求")), /* @__PURE__ */ import_react70.default.createElement("ol", null, task.criteria.map((criterion, i) => {
+    const evidence = !todo && task.checks?.find((check) => check.criterion === criterion && check.passed)?.evidence;
+    return /* @__PURE__ */ import_react70.default.createElement("li", { key: i }, /* @__PURE__ */ import_react70.default.createElement("span", { "aria-hidden": "true" }, i + 1), /* @__PURE__ */ import_react70.default.createElement("div", null, criterion, evidence && /* @__PURE__ */ import_react70.default.createElement("p", null, evidence)));
+  })))));
+}
+var SHEET_CSS = `
+.bt-drawer-body.mek-task-drawer{padding:0;scroll-padding-block:60px 16px}
+.mek-task-drawer .mek-task-panel{flex:none;container-type:inline-size;--sheet-pad:clamp(18px,5cqi,32px)}
+.mek-task-panel [data-task-id]>article:is(.mek-task,.mek-todo){border:0;border-radius:0;padding:0;margin:0;max-width:none;overflow:visible;background:none}
+.mek-sheet-bar{position:sticky;top:0;z-index:5;background:var(--bt-main);display:flex;align-items:center;padding:8px 12px;gap:4px;border-bottom:1px solid var(--bt-line)}
+.mek-sheet-bar>strong{margin-inline-end:auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;font-weight:600}
+.mek-sheet-bar>button,.mek-sheet-actions>button{display:grid;place-items:center;width:36px;border:0;padding:0;border-radius:10px;background:none;color:var(--bt-ink-2)}
+.mek-sheet-bar button>svg{width:18px;height:18px;flex:none}
+.mek-sheet-bar>button:hover,.mek-sheet-actions>button:is(:hover,[aria-expanded=true]),.mek-sheet-menu button:is(:hover,:focus-visible){background:var(--bt-hover);color:var(--bt-ink)}
+.mek-sheet-actions{position:relative}
+.mek-sheet-menu{position:absolute;inset-inline-end:0;top:calc(100% + 4px);width:max-content;min-width:168px;max-width:calc(100cqi - 72px);padding:5px;border:1px solid var(--bt-line);border-radius:14px;background:var(--bt-main);box-shadow:var(--bt-glass-shadow)}
+.mek-sheet-menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:9px;background:none;padding:9px 12px;text-align:start}
+.mek-sheet-menu button[data-danger]{color:var(--bt-danger)}
+.mek-sheet-menu button[data-danger]:is(:hover,:focus-visible){background:color-mix(in srgb,var(--bt-danger) 8%,transparent)}
+.mek-sheet-intro,.mek-sheet-info{margin:0 var(--sheet-pad);overflow-wrap:anywhere}
+.mek-sheet-intro{padding:24px 0 20px;border-bottom:1px solid var(--bt-line)}
+.mek-sheet-intro h2{margin:0;font-size:clamp(19px,4cqi,23px);line-height:1.38;font-weight:650;outline:none;text-wrap:pretty}
+.mek-sheet-meta{display:flex;align-items:center;flex-wrap:wrap;gap:9px 16px;margin-top:14px;color:var(--bt-ink-2);font-size:13px}
+.mek-sheet-meta>span,.mek-sheet-meta>time{display:flex;align-items:center;gap:6px;min-width:0}
+.mek-sheet-meta>time svg{width:15px;height:15px}
+.mek-sheet-meta .mek-sheet-status{--tone:var(--bt-accent);color:color-mix(in srgb,var(--tone) 70%,var(--bt-ink));background:color-mix(in srgb,var(--tone) 10%,transparent);border-radius:7px;padding:3px 9px;font-size:12px;font-weight:550}
+.mek-sheet-meta .mek-sheet-status:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--tone)}
+.mek-sheet-status:is([data-state=needs_start],[data-state=needs_report],[data-state=waiting]){--tone:#d38a1b}
+.mek-sheet-status:is([data-state=blocked],[data-state=failed]){--tone:var(--bt-danger)}
+.mek-sheet-status:is([data-state=completed],[data-state=review],[data-state=final_review]){--tone:#17986c}
+.mek-sheet-info{line-height:1.7}
+.mek-sheet-info>section{margin-top:22px}
+.mek-sheet-info h3{font-size:14px;font-weight:600;margin:0 0 8px}
+.mek-sheet-info p{margin:0;white-space:pre-wrap;text-wrap:pretty}
+.mek-sheet-info ol{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.mek-sheet-info li{display:flex;align-items:flex-start;gap:10px;white-space:pre-wrap;text-wrap:pretty}
+.mek-sheet-info li>div{min-width:0}
+.mek-sheet-info li p{margin-top:3px;color:var(--bt-ink-2)}
+.mek-sheet-info .mek-sheet-result{background:var(--bt-hover);padding:14px 16px;border-radius:12px;font-size:14px}
+.mek-sheet-info .mek-sheet-result h3{color:var(--bt-ink-2);font-size:12px;margin-bottom:4px}
+.mek-sheet-info li>span{display:grid;place-items:center;flex:none;min-width:22px;height:22px;margin-top:1px;color:var(--bt-ink-2);background:var(--bt-hover);font-size:12px;border-radius:7px;font-weight:550}
+.mek-sheet-next{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:16px;background:color-mix(in srgb,var(--bt-accent) 6%,transparent);border-radius:14px}
+.mek-sheet-next>svg{width:20px;height:20px;color:var(--bt-accent);align-self:start;margin-top:2px}
+.mek-sheet-next p{font-size:13px;margin-top:2px;color:var(--bt-ink-2)}
+.mek-sheet-next button{background:var(--bt-main);border:1px solid color-mix(in srgb,var(--bt-accent) 20%,transparent);border-radius:9px;padding:5px 12px;font-size:13px;color:var(--bt-accent);font-weight:550}
+.mek-sheet-next button:hover{background:var(--bt-accent);color:var(--bt-accent-ink)}
+.mek-task-panel [data-task-id]>article>:is(.mek-task-body,.mek-todo-content),.mek-sheet-editor{padding:20px var(--sheet-pad) 28px;overflow-wrap:anywhere}
+.mek-task-panel [data-task-id]>article>.mek-task-body>p:first-child{margin-top:0}
+.mek-task-panel .mek-task-step{padding:14px 0;border-top:1px solid var(--bt-line);align-items:center}
+.mek-task-panel .mek-task-step>span{font-size:13px;color:var(--bt-ink-2);margin-inline-start:auto}
+.mek-task-panel .mek-task-step p{line-height:1.7;max-height:none;overflow:visible}
+.mek-sheet-editor .mek-plan-form{border:0;margin:0;padding:0;gap:16px;background:none}
+.mek-sheet-editor .mek-plan-form label{font-size:13px;color:var(--bt-ink)}
+.mek-sheet-editor .mek-plan-form :is(input,textarea,select){font-size:14px}
+.mek-task-panel article>.mek-todo-content>.mek-task-report{margin-top:0}
+.mek-task-panel article>:is(.mek-task-body,.mek-todo-content)>.mek-todo-actions:empty{display:none}
+.mek-task-panel article>:is(.mek-task-body,.mek-todo-content)>.mek-todo-actions>button{padding:7px 18px;border-radius:10px;min-height:44px}
+.mek-task-panel .mek-sheet-dialog{padding:22px;width:min(420px,calc(100vw - 24px));box-sizing:border-box;overflow:auto}
+.mek-sheet-dialog .mek-cancel-confirm{padding:0;border:0}
+.mek-sheet-dialog .mek-cancel-confirm strong{font-size:17px;font-weight:600}
+.mek-sheet-dialog .mek-cancel-confirm p{margin:10px 0 20px;color:var(--bt-ink-2);text-wrap:pretty}
+.mek-sheet-dialog .mek-cancel-confirm [role=alert]{color:var(--bt-danger)}
+.mek-sheet-dialog .mek-review-footer{padding:4px 0 0;background:none;border:0}
+.mek-sheet-dialog .mek-todo-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.mek-sheet-dialog .mek-todo-actions button[data-danger]{background:var(--bt-danger);border-color:var(--bt-danger);color:var(--bt-accent-ink)}
+@container (max-width:420px){
+  .mek-sheet-bar{padding:6px 8px}
+  .mek-sheet-meta{gap:8px 10px}
+  .mek-sheet-intro{padding:18px 0 16px}
+  .mek-sheet-next{grid-template-columns:auto 1fr;padding:14px}
+  .mek-sheet-next button{grid-column:2;justify-self:start}
+  .mek-sheet-bar>button,.mek-sheet-actions>button{min-height:44px;width:44px;flex:none}
+  .mek-task-drawer .mek-task-panel :is(button,summary){min-height:44px;min-width:44px}
+  .mek-sheet-editor .mek-plan-form :is(input:not([type=checkbox]),textarea,select){font-size:16px}
+}
+`;
+
 // src/client/mek/task-panel.jsx
-var import_react69 = __toESM(require("react"), 1);
+var import_react71 = __toESM(require("react"), 1);
 var text3 = (en, zh) => language().startsWith("zh") ? zh : en;
+function HistoryTask({ taskId, target, roster, group, navigation, render }) {
+  const [result, setResult] = (0, import_react71.useState)(null);
+  const [retry, reload] = (0, import_react71.useState)(0);
+  (0, import_react71.useEffect)(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    call("mek-task-detail", { taskId, target }, signal).then((task2) => {
+      if (!signal.aborted) setResult({ task: task2 });
+    }).catch((error) => {
+      if (!signal.aborted) setResult({ retryable: !["bot/not-found", "bot/refused", "bot/read-only"].includes(error.code) });
+    });
+    return () => controller.abort();
+  }, [taskId, target, retry]);
+  const task = result?.task;
+  if (task?.id === taskId && isEnded(task)) {
+    const entry = sourceTask(conversationTasks({ ...roster, tasks: [task] }, target), taskId, group);
+    if (entry) return render(entry);
+  }
+  return /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, /* @__PURE__ */ import_react71.default.createElement(TaskBar, { ...navigation }), /* @__PURE__ */ import_react71.default.createElement("p", { className: "mek-sheet-editor", role: "status" }, !result ? text3("Loading task details…", "正在加载任务详情…") : result.retryable ? /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, text3("Could not load this task.", "任务详情加载失败。"), " ", /* @__PURE__ */ import_react71.default.createElement(
+    "button",
+    {
+      type: "button",
+      className: "bt-soft",
+      onClick: () => {
+        setResult(null);
+        reload((value) => value + 1);
+      }
+    },
+    text3("Try again", "重试")
+  )) : text3("This task is unavailable in this conversation.", "此任务在当前会话中不可用。")));
+}
 function useConversationTasks(team, sessionId) {
   const roster = team.hooks.useRoster((value) => value);
-  const [busy, setBusy] = (0, import_react69.useState)(false), [error, setError] = (0, import_react69.useState)("");
-  const sending = (0, import_react69.useRef)(false);
+  const [busy, setBusy] = (0, import_react71.useState)(false), [error, setError] = (0, import_react71.useState)("");
+  const sending = (0, import_react71.useRef)(false);
   const view = conversationTasks(roster, sessionId);
   const mutate = async (endpoint, body, showInForm = false) => {
     if (sending.current) {
@@ -23305,33 +24290,45 @@ function useConversationTasks(team, sessionId) {
       if (!root) throw new Error(text3("Refresh the task and try again.", "请刷新任务后再试。"));
       return mutate("task-review", { ...values, action, taskId: root.id, updatedAt: root.updatedAt, workId: task.assignment.id, resultAt: task.assignment.resultAt }, showInForm);
     }
-    const evidence = [values.evidence, ...(values.checks ?? []).map((check) => `${check.criterion}
-${check.evidence}`)].filter(Boolean).join("\n\n");
-    return mutate(`mek-todo-${action === "retry" ? "revise" : action}`, { ...values, ...evidence ? { evidence } : {}, id: task.id, revision: task.revision }, showInForm);
+    return mutate(`mek-todo-${action === "retry" ? "revise" : action}`, { ...values, id: task.id, revision: task.revision }, showInForm);
   };
   return { roster, view, busy, error, mutate, operation };
 }
-function ConversationTaskPanel({ team, ctx, sessionId, owner, group, taskId, mode }) {
+function ConversationTaskPanel({ navigation, team, ctx, sessionId, owner, group, taskId, mode, openBoardTask }) {
   const { roster, view, busy, error, mutate, operation } = useConversationTasks(team, sessionId);
-  const [settingsOpen, setSettingsOpen] = (0, import_react69.useState)(false);
-  const [editing, setEditing] = (0, import_react69.useState)(null);
-  const panel = (0, import_react69.useRef)(null);
-  (0, import_react69.useEffect)(() => {
+  const [settingsOpen, setSettingsOpen] = (0, import_react71.useState)(false);
+  const [editing, setEditing] = (0, import_react71.useState)(null);
+  const beginTask = async () => {
+    const options = await mutate("mek-todo-projects", { target: view.target });
+    if (options) setEditing(options);
+  };
+  const panel = (0, import_react71.useRef)(null);
+  (0, import_react71.useEffect)(() => {
     if (!taskId) return;
+    const previousFocus = document.activeElement;
     const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
       const selector = `[data-task-id="${CSS.escape(taskId)}"],[data-todo-id="${CSS.escape(taskId)}"]`;
       const row = panel.current?.querySelector(selector);
-      row?.querySelector("summary")?.focus({ preventScroll: true });
-      row?.scrollIntoView?.({ block: "nearest" });
+      const title = row?.querySelector(".mek-sheet-intro h2,summary");
+      title?.focus({ preventScroll: true });
+      if (row?.hasAttribute("data-task-id")) panel.current.parentElement.scrollTop = 0;
+      else row?.scrollIntoView?.({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
   }, [taskId]);
   const parallel = roster.boards?.[view.target]?.parallel ?? 0;
+  const pending = view.todos.filter((item) => item.boardCard && !item.startRequested && !item.workId && !isEnded(item) && (item.roomId ?? item.botId) === view.target);
+  const held = pending.filter((item) => item.autoHold || item.paused).length;
+  const eligible = pending.filter((item) => !item.autoHold && !item.paused && item.ready && item.status === "pending");
   const workers = group ? (owner?.members ?? []).map((id) => roster.byId[id]).filter(Boolean) : [];
-  const plan = (existing) => /* @__PURE__ */ import_react69.default.createElement(
+  const plan = (existing) => /* @__PURE__ */ import_react71.default.createElement(
     TaskEditForm,
     {
+      key: existing?.id ?? view.target,
+      draft: taskDraft(team, "plan", view.target, existing?.id, existing?.revision, existing ? void 0 : editing?.bound),
       existing,
+      options: existing ? void 0 : editing,
       target: view.target,
       workers,
       defaultWorker: group ? owner?.admin : owner?.id,
@@ -23341,55 +24338,121 @@ function ConversationTaskPanel({ team, ctx, sessionId, owner, group, taskId, mod
       close: () => setEditing(null)
     }
   );
-  const entries2 = [...view.tasks, ...view.plans].filter((entry) => {
-    if (entry.kind === "todo") return group ? entry.record.roomId === view.target : !entry.record.roomId && entry.record.botId === view.target;
-    if (entry.kind === "legacy" && !group) return !entry.originGroup && !entry.record.roomIds?.length;
-    return entry.kind !== "schedule";
-  });
-  const render = (entry) => /* @__PURE__ */ import_react69.default.createElement("div", { "data-task-id": entry.record.id }, entry.kind === "legacy" ? /* @__PURE__ */ import_react69.default.createElement(TaskCard, { task: entry.record, roster, team, ctx, compact: true, initiallyOpen: taskId === entry.record.id }) : editing === entry.record.id ? plan(entry.record) : /* @__PURE__ */ import_react69.default.createElement(import_react69.default.Fragment, null, /* @__PURE__ */ import_react69.default.createElement(
-    TodoCard,
-    {
-      task: entry.record,
-      tasks: view.todos,
-      roster,
-      busy,
-      operation,
-      ctx,
-      onBoard: true,
-      focusTaskId: taskId,
-      initiallyOpen: taskId === entry.record.id || entry.related.some((task) => task.id === taskId)
-    }
-  ), !roster.readOnly && !entry.record.startRequested && !isEnded(entry.record) && /* @__PURE__ */ import_react69.default.createElement(
-    "button",
-    {
-      type: "button",
-      className: "bt-soft",
-      onClick: () => setEditing(entry.record.id)
-    },
-    text3("Edit task", "编辑任务")
-  )));
-  const selected = (entry) => entry.record.id === taskId || entry.related.some((task) => task.id === taskId);
+  const render = (entry) => {
+    const task = entry.record;
+    const editable = entry.kind === "todo" && !roster.readOnly && !task.managedPlan && !task.startRequested && !task.decision && !isEnded(task);
+    const sheet = (options) => /* @__PURE__ */ import_react71.default.createElement(
+      TaskHeading,
+      {
+        ...options,
+        team,
+        navigation,
+        roster,
+        edit: editable ? () => setEditing(task.id) : void 0
+      }
+    );
+    return /* @__PURE__ */ import_react71.default.createElement("div", { key: taskId, "data-task-id": task.id }, entry.kind === "legacy" ? /* @__PURE__ */ import_react71.default.createElement(TaskCard, { task, roster, team, ctx, sheet, initiallyOpen: true }) : editable && editing === task.id ? /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, /* @__PURE__ */ import_react71.default.createElement(TaskBar, { ...navigation, editing: true }), /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-sheet-editor" }, plan(task))) : /* @__PURE__ */ import_react71.default.createElement(
+      TodoCard,
+      {
+        team,
+        task,
+        tasks: view.todos,
+        roster,
+        busy,
+        operation,
+        ctx,
+        openBoardTask,
+        onBoard: true,
+        focusTaskId: taskId,
+        sheet,
+        initiallyOpen: true
+      }
+    ));
+  };
   if (mode === "source") {
-    const entry = entries2.find(selected);
-    return /* @__PURE__ */ import_react69.default.createElement("section", { ref: panel, className: "mek-task-panel", "aria-label": text3("Task details", "任务详情") }, error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, error), entry ? render(entry) : /* @__PURE__ */ import_react69.default.createElement("p", { role: "status" }, text3("This task is unavailable in this conversation.", "此任务在当前会话中不可用。")));
+    const entry = sourceTask(view, taskId, group);
+    const missing = taskId && (group ? roster.roomsById[view.target] : roster.byId[view.target]) && !roster.tasks?.some((task) => task.id === taskId) && !roster.todos?.some((task) => task.id === taskId || task.executionId === taskId);
+    return /* @__PURE__ */ import_react71.default.createElement("section", { ref: panel, className: "mek-task-panel", "aria-label": text3("Task details", "任务详情") }, error && /* @__PURE__ */ import_react71.default.createElement("p", { role: "alert" }, error), entry ? render(entry) : missing ? /* @__PURE__ */ import_react71.default.createElement(HistoryTask, { key: JSON.stringify([view.target, taskId]), taskId, target: view.target, roster, group, navigation, render }) : /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, /* @__PURE__ */ import_react71.default.createElement(TaskBar, { ...navigation }), /* @__PURE__ */ import_react71.default.createElement("p", { className: "mek-sheet-editor", role: "status" }, text3("This task is unavailable in this conversation.", "此任务在当前会话中不可用。"))));
   }
-  return /* @__PURE__ */ import_react69.default.createElement("section", { ref: panel, className: "mek-task-panel", "aria-label": text3("Conversation execution settings", "会话执行设置") }, error && /* @__PURE__ */ import_react69.default.createElement("p", { role: "alert" }, error), !roster.readOnly && /* @__PURE__ */ import_react69.default.createElement(import_react69.default.Fragment, null, /* @__PURE__ */ import_react69.default.createElement("details", { className: "mek-task-auto", onToggle: (event) => setSettingsOpen(event.currentTarget.open) }, /* @__PURE__ */ import_react69.default.createElement("summary", null, parallel > 0 ? text3("Automatic dispatch is on", "自动派工已开启") : text3("Automatic dispatch", "自动派工")), settingsOpen && /* @__PURE__ */ import_react69.default.createElement("form", { key: parallel, className: "mek-plan-form", onSubmit: (event) => {
+  return /* @__PURE__ */ import_react71.default.createElement("section", { ref: panel, className: "mek-task-panel", "aria-label": text3("Conversation execution settings", "会话执行设置") }, error && /* @__PURE__ */ import_react71.default.createElement("p", { role: "alert" }, error), !roster.readOnly && /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, !openBoardTask && (editing?.projects ? plan() : /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft", disabled: busy, onClick: beginTask }, text3("New task", "新建任务"))), /* @__PURE__ */ import_react71.default.createElement("details", { className: "mek-task-auto", onToggle: (event) => setSettingsOpen(event.currentTarget.open) }, /* @__PURE__ */ import_react71.default.createElement("summary", null, parallel > 0 ? text3("Automatic dispatch is on", "自动派工已开启") : text3("Automatic dispatch", "自动派工")), settingsOpen && /* @__PURE__ */ import_react71.default.createElement("form", { key: parallel, className: "mek-plan-form", onSubmit: (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void mutate("mek-board-settings", { target: view.target, parallel: data.has("auto") ? Number(data.get("parallel")) : 0 });
-  } }, /* @__PURE__ */ import_react69.default.createElement("label", { className: "mek-board-hold" }, /* @__PURE__ */ import_react69.default.createElement("input", { type: "checkbox", name: "auto", defaultChecked: parallel > 0 }), text3("Start ready conversation tasks automatically", "自动开始符合条件的会话任务")), /* @__PURE__ */ import_react69.default.createElement("label", null, text3("Concurrent tasks", "同时执行数"), /* @__PURE__ */ import_react69.default.createElement("input", { type: "number", name: "parallel", min: 1, max: 20, defaultValue: parallel || 5, required: true })), /* @__PURE__ */ import_react69.default.createElement("button", { type: "submit", className: "bt-soft", disabled: busy }, text3("Save settings", "保存设置"))))), roster.readOnly && parallel > 0 && /* @__PURE__ */ import_react69.default.createElement("p", null, text3("Automatic dispatch is on", "自动派工已开启"), " · ", parallel), view.plans.filter((entry) => entry.kind === "schedule").map((entry) => /* @__PURE__ */ import_react69.default.createElement(ScheduleCard, { key: entry.key, rule: entry.record, busy: busy || roster.readOnly, mutate })));
+  } }, /* @__PURE__ */ import_react71.default.createElement("p", null, text3(`Ready to queue: ${eligible.length} · Manual or paused: ${held} · Waiting: ${pending.length - held - eligible.length}`, `可排队 ${eligible.length} · 手动或暂停 ${held} · 等待条件 ${pending.length - held - eligible.length}`)), eligible.length > 0 && /* @__PURE__ */ import_react71.default.createElement("small", null, [...new Set(eligible.map((item) => roster.byId[item.worker ?? item.coordinator]?.name).filter(Boolean))].join("、")), /* @__PURE__ */ import_react71.default.createElement("small", null, text3("Turning this off stops automatic starts in this conversation. Running and explicitly requested tasks continue.", "关闭后停止本会话的自动派工。已运行和明确要求开始的任务仍会继续。")), /* @__PURE__ */ import_react71.default.createElement("label", { className: "mek-board-hold" }, /* @__PURE__ */ import_react71.default.createElement("input", { type: "checkbox", name: "auto", defaultChecked: parallel > 0 }), text3("Start ready conversation tasks automatically", "自动开始符合条件的会话任务")), /* @__PURE__ */ import_react71.default.createElement("label", null, text3("Concurrent tasks", "同时执行数"), /* @__PURE__ */ import_react71.default.createElement("input", { type: "number", name: "parallel", min: 1, max: 20, defaultValue: parallel || 5, required: true })), /* @__PURE__ */ import_react71.default.createElement("button", { type: "submit", className: "bt-soft", disabled: busy }, text3("Save settings", "保存设置"))))), roster.readOnly && parallel > 0 && /* @__PURE__ */ import_react71.default.createElement("p", null, text3("Automatic dispatch is on", "自动派工已开启"), " · ", parallel), view.plans.filter((entry) => entry.kind === "schedule").map((entry) => /* @__PURE__ */ import_react71.default.createElement(ScheduleCard, { key: entry.key, rule: entry.record, busy: busy || roster.readOnly, mutate })));
 }
 var TASK_REVIEW_CSS = `
-.mek-task-review{display:grid;gap:10px;min-width:0;padding:10px 0}
-.mek-task-review>label{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
-.mek-task-review>label.mek-task-review-check{display:flex;align-items:center;gap:6px}
-.mek-task-review textarea{width:100%;box-sizing:border-box;resize:vertical;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;padding:6px}
+.mek-task-drawer .mek-task-panel{font-size:14px;line-height:1.55}
+.mek-task-panel .mek-todo-title small,.mek-task-panel .mek-task-meta,.mek-task-panel .mek-stage-progress small{display:block;font-size:12px;font-weight:400;color:var(--bt-ink-2)}
+.mek-task-panel .mek-todo-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mek-task-panel .mek-todo-title,.mek-task-panel .mek-task-title{max-height:7em;overflow:auto}
+.mek-task-panel .mek-todo-content{padding:0 12px 12px}
+.mek-task-panel .mek-todo-content .mek-todo-child{margin:10px 0}
+.mek-task-panel .mek-task-report{margin:14px 0 8px}
+.mek-task-report p{margin:4px 0 12px}
+.mek-task-panel .mek-task-criteria{margin:0}
+.mek-task-panel :is(.mek-task-body,.mek-todo-content) :is(.mek-task-execution,.mek-task-criteria,.mek-board-attempts,.mek-task-options)>summary{display:list-item;padding:8px 0;color:var(--bt-ink-2);font-size:13px}
+.mek-task-panel .mek-todo-content > .mek-todo-actions{margin-top:12px}
+.mek-task-panel :is(button,summary),.mek-task-review-check,.mek-task-options summary{min-height:36px;box-sizing:border-box;cursor:pointer}
+.mek-task-panel button,.mek-task-options button{font:inherit;color:inherit}
+.mek-task-panel .mek-todo-actions button[data-primary],.mek-task-panel .mek-plan-actions button[type=submit]{background:var(--bt-accent);border-color:var(--bt-accent);color:var(--bt-accent-ink);font-weight:600}
+.mek-task-panel button:disabled,.mek-task-options button:disabled{opacity:.55;cursor:default}
+.mek-task-options{flex:1 0 100%;min-width:0}
+.mek-task-options summary{padding:8px 0;color:var(--bt-ink-2);font-size:13px}
+.mek-task-options>button,.mek-task-options .mek-cancel-confirm button[data-danger],.mek-task-panel [role=alert]{color:var(--bt-danger)}
+.mek-task-options .mek-cancel-confirm button[data-danger]{border-color:currentColor}
+.mek-cancel-confirm{border-inline-start:3px solid var(--bt-danger);padding:4px 10px;overflow-wrap:anywhere}
+.mek-cancel-confirm p{margin:6px 0 10px}
+.mek-task-panel [data-task-id]:has(.mek-cancel-confirm) .mek-todo-actions:not(.mek-cancel-confirm > *) > button,.mek-task-panel [data-task-id]:has(.mek-cancel-confirm,.mek-task-review) > .bt-soft{display:none}
+.mek-task-review{display:grid;gap:12px;min-width:0;padding:12px 0 0;overflow-wrap:anywhere}
+.mek-task-review>label{display:grid;gap:6px;min-width:0}
+.mek-task-review>label.mek-task-review-check{display:flex;align-items:center;gap:8px}
+.mek-task-review-check input{margin:0;min-width:18px;height:18px;accent-color:var(--bt-accent)}
+.mek-task-review textarea{width:100%;box-sizing:border-box;resize:vertical;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;padding:8px}
+.mek-task-review textarea:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.mek-review-footer{position:sticky;bottom:0;background:var(--bt-main);border-top:1px solid var(--bt-line);padding:10px 0}
+.mek-review-dialog{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 24px));max-width:none;max-height:min(760px,90dvh);padding:0;border:1px solid var(--bt-line-2);border-radius:18px;color:var(--bt-ink);background:var(--bt-card);box-shadow:var(--bt-glass-shadow);font:14px/1.6 var(--bt-font);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+.mek-review-dialog[open]{display:flex;flex-direction:column}
+.mek-review-dialog::backdrop{background:color-mix(in srgb,var(--bt-user) 32%,transparent)}
+.mek-review-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px 14px;border-bottom:1px solid var(--bt-line)}
+.mek-review-dialog header>div{min-width:0;max-height:18dvh;overflow:auto}
+.mek-review-dialog small{display:block;color:var(--bt-ink-2);font-size:13px}
+.mek-review-dialog h2{margin:3px 0 0;font-size:18px;line-height:1.4;font-weight:600}
+.mek-review-dialog button{font:inherit;cursor:pointer;min-height:44px;color:inherit;border-radius:10px;border:1px solid var(--bt-line-2);background:transparent;padding:8px 18px}
+.mek-review-dialog button:disabled{opacity:.55;cursor:default}
+.mek-review-dialog button:enabled:hover{background:var(--bt-hover)}
+.mek-review-dialog button:focus-visible,.mek-review-dialog :is(select,textarea):focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
+.mek-review-dialog header button{flex:none;width:44px;margin:-6px -8px 0 0;padding:0;border:0;font-size:24px;color:var(--bt-ink-2)}
+.mek-review-body{overflow:auto;overscroll-behavior:contain;min-height:48px;padding:16px 20px}
+.mek-review-body section+section{border-top:1px solid var(--bt-line);margin-top:14px;padding-top:14px}
+.mek-review-body p{white-space:pre-wrap;margin:6px 0 0}
+.mek-review-body ol{margin:6px 0 0;padding-inline-start:22px}
+.mek-review-evidence{color:var(--bt-ink-2)}
+.mek-review-dialog footer{flex:none;padding:14px 20px 18px;border-top:1px solid var(--bt-line)}
+.mek-review-dialog footer>div{display:flex;justify-content:flex-end;gap:10px}
+.mek-review-dialog footer button{min-width:92px}
+.mek-review-dialog footer button[data-primary]{background:var(--bt-accent);border-color:var(--bt-accent);color:var(--bt-accent-ink);font-weight:600}
+.mek-review-dialog footer button[data-primary]:enabled:hover{background:var(--bt-accent);filter:brightness(.96)}
+.mek-review-dialog footer label{display:grid;gap:5px;margin-bottom:12px}
+.mek-review-dialog footer :is(textarea,select){width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-main);color:inherit;font:inherit;padding:9px 10px;resize:vertical}
+.mek-review-dialog [role=alert]{margin:0 0 12px;color:var(--bt-danger)}
+@media(max-width:540px){
+  .mek-review-dialog :is(header,footer,.mek-review-body){padding-inline:14px}
+  .mek-review-dialog footer button{min-width:0;flex:1 0 auto;padding-inline:10px}
+  .mek-review-dialog footer :is(textarea,select){font-size:16px}
+}
+.mek-review-footer .mek-todo-actions{justify-content:flex-end;gap:10px}
 .mek-task-step>button{margin-top:4px;padding:4px 8px;border:1px solid var(--bt-line);border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;cursor:pointer}
+@media(max-width:640px),(pointer:coarse){
+  .mek-task-panel :is(button,summary),.mek-task-review-check,.mek-task-options summary{min-height:44px;min-width:44px}
+  .mek-task-panel :is(textarea,select,input:not([type=checkbox])){font-size:16px;min-height:44px}
+  .mek-task-panel .mek-todo-content{padding:0 10px 10px}
+  .mek-review-footer .mek-todo-actions button{flex:1 0 auto}
+}
 `;
-var TASK_PANEL_CSS = `.mek-task-drawer{min-width:0}.mek-task-panel{min-width:0;font-size:12px}.mek-task-panel :is(.mek-todo,.mek-task){min-width:0;max-width:100%;box-sizing:border-box;margin:0;border-radius:12px}.mek-task-panel :is(.mek-todo,.mek-task)>summary{padding:12px;align-items:flex-start;gap:8px}.mek-task-panel .mek-task>summary>.mek-task-title{flex:1 1 0%;min-width:0;white-space:normal;overflow-wrap:anywhere}.mek-task-panel :is(.mek-todo,.mek-task)>summary>span:last-child{flex:none;font-size:11px;color:var(--bt-ink-2);white-space:nowrap}.mek-inbox-entry{position:relative;min-width:0}.mek-inbox-entry[data-unread]::before{content:'';position:absolute;top:18px;left:3px;width:5px;height:5px;border-radius:50%;background:var(--bt-danger,#e02135);z-index:1}.mek-task-attention{flex:none;max-height:28vh;overflow:auto;padding:8px 16px 0;font-size:12px}.mek-task-empty{color:var(--bt-ink-3);padding:16px 0}.bt-panel-view>.bt-tabs{flex:none;min-height:28px;flex-wrap:nowrap;margin:8px 16px 0}.bt-panel-view>.bt-drawer-top{flex:none}.bt-drawer-body>.bt-drawer-id{flex:none;padding:4px 0 8px}.bt-tabs .bt-tab{display:inline-flex;align-items:center;gap:5px}.bt-tabs .bt-tab:focus-visible,.mek-task-panel button:focus-visible,.mek-task-panel summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-tab-dot,.mek-nav-unread{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--bt-danger,#e02135)}.mek-team-tools .bt-round{position:relative}.mek-team-tools .mek-tab-dot{position:absolute;top:2px;right:2px}` + TASK_REVIEW_CSS;
+var TASK_PANEL_CSS = `.mek-task-drawer{min-width:0}.mek-task-panel{min-width:0;font-size:12px}.mek-task-panel :is(.mek-todo,.mek-task){min-width:0;max-width:100%;box-sizing:border-box;margin:0;border-radius:12px}.mek-task-panel :is(.mek-todo,.mek-task)>summary{padding:12px;align-items:flex-start;gap:8px}.mek-task-panel .mek-task>summary>.mek-task-title{flex:1 1 0%;min-width:0;white-space:normal;overflow-wrap:anywhere}.mek-task-panel :is(.mek-todo,.mek-task)>summary>span:last-child{flex:none;font-size:11px;color:var(--bt-ink-2);white-space:nowrap}.mek-inbox-entry{position:relative;min-width:0}.mek-inbox-entry[data-unread]::before{content:'';position:absolute;top:18px;left:3px;width:5px;height:5px;border-radius:50%;background:var(--bt-danger,#e02135);z-index:1}.mek-task-attention{flex:none;max-height:28vh;overflow:auto;padding:8px 16px 0;font-size:12px}.mek-task-empty{color:var(--bt-ink-3);padding:16px 0}.bt-panel-view>.bt-tabs{flex:none;min-height:28px;flex-wrap:nowrap;margin:8px 16px 0}.bt-panel-view>.bt-drawer-top{flex:none}.bt-drawer-body>.bt-drawer-id{flex:none;padding:4px 0 8px}.bt-tabs .bt-tab{display:inline-flex;align-items:center;gap:5px}.bt-tabs .bt-tab:focus-visible,.mek-task-panel button:focus-visible,.mek-task-panel summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.mek-tab-dot,.mek-nav-unread{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--bt-danger,#e02135)}.mek-team-tools .bt-round{position:relative}.mek-team-tools .mek-tab-dot{position:absolute;top:2px;right:2px}` + TASK_REVIEW_CSS + SHEET_CSS;
 
 // src/client/mek/wechat-links.jsx
-var import_react70 = __toESM(require("react"), 1);
+var import_react72 = __toESM(require("react"), 1);
 var STATES2 = {
   disabled: "Connection disabled",
   unconfigured: "Connection not configured",
@@ -23407,10 +24470,10 @@ var PLUGIN = {
 var providerName2 = (provider) => provider === "weixin" ? t("WeChat robot") : "WechatPad";
 var groupLabel = (chatId, label3) => `${label3 && label3 !== chatId ? label3 : t("Group name unavailable")} · ${chatId}`;
 function WechatLinks({ target, eligible, editable = true }) {
-  const [view, setView] = (0, import_react70.useState)(null), [error, setError] = (0, import_react70.useState)(""), [busy, setBusy] = (0, import_react70.useState)(false);
-  const [provider, setProvider] = (0, import_react70.useState)("pad"), [choice, setChoice] = (0, import_react70.useState)(""), [manualId, setManualId] = (0, import_react70.useState)("");
-  const generation = (0, import_react70.useRef)(0), saving = (0, import_react70.useRef)(false);
-  const load = (0, import_react70.useCallback)(async (signal) => {
+  const [view, setView] = (0, import_react72.useState)(null), [error, setError] = (0, import_react72.useState)(""), [busy, setBusy] = (0, import_react72.useState)(false);
+  const [provider, setProvider] = (0, import_react72.useState)("pad"), [choice, setChoice] = (0, import_react72.useState)(""), [manualId, setManualId] = (0, import_react72.useState)("");
+  const generation = (0, import_react72.useRef)(0), saving = (0, import_react72.useRef)(false);
+  const load = (0, import_react72.useCallback)(async (signal) => {
     const seq = ++generation.current;
     try {
       const next = await call("mek-wechat-view", { target }, signal);
@@ -23422,7 +24485,7 @@ function WechatLinks({ target, eligible, editable = true }) {
       if (!signal?.aborted && seq === generation.current) setError(failure.message);
     }
   }, [target.kind, target.id]);
-  (0, import_react70.useEffect)(() => {
+  (0, import_react72.useEffect)(() => {
     if (!eligible) return void 0;
     const controller = new AbortController();
     void load(controller.signal);
@@ -23460,14 +24523,14 @@ function WechatLinks({ target, eligible, editable = true }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ import_react70.default.createElement("section", { className: "bt-set-section mek-wechat-links", "aria-label": t("WeChat links") }, /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-head" }, /* @__PURE__ */ import_react70.default.createElement("h3", null, t(target.kind === "room" ? "WeChat group links" : "WeChat private chat links")), eligible && /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => void load() }, t("Refresh"))), !eligible ? /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Only Main Bots can link WeChat private chats.")) : /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "Choose a WeChat group for this Bot group." : "Choose a WeChat user for this Main Bot.")), !view && !error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status" }, t("Checking WechatPad…")), PLUGIN[view?.status] && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status" }, t(PLUGIN[view.status])), view?.status === "ready" && /* @__PURE__ */ import_react70.default.createElement(import_react70.default.Fragment, null, /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat connection"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t("WeChat connection"), value: provider, disabled: busy, onChange: (event) => {
+  return /* @__PURE__ */ import_react72.default.createElement("section", { className: "bt-set-section mek-wechat-links", "aria-label": t("WeChat links") }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-wechat-head" }, /* @__PURE__ */ import_react72.default.createElement("h3", null, t(target.kind === "room" ? "WeChat group links" : "WeChat private chat links")), eligible && /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => void load() }, t("Refresh"))), !eligible ? /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t("Only Main Bots can link WeChat private chats.")) : /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "Choose a WeChat group for this Bot group." : "Choose a WeChat user for this Main Bot.")), !view && !error && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note", role: "status" }, t("Checking WechatPad…")), PLUGIN[view?.status] && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note", role: "status" }, t(PLUGIN[view.status])), view?.status === "ready" && /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("label", null, t("WeChat connection"), /* @__PURE__ */ import_react72.default.createElement("select", { "aria-label": t("WeChat connection"), value: provider, disabled: busy, onChange: (event) => {
     setProvider(event.target.value);
     setChoice("");
     setManualId("");
-  } }, connections.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection2?.state }, t(STATES2[connection2?.state] ?? "Connection disconnected")), connection2?.policy === "disabled" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react70.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react70.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react70.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react70.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react70.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react70.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react70.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection2?.state !== "ready" || connection2?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
+  } }, connections.map((row) => /* @__PURE__ */ import_react72.default.createElement("option", { key: row.provider, value: row.provider }, providerName2(row.provider))))), /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note", role: "status", "data-wechat-state": connection2?.state }, t(STATES2[connection2?.state] ?? "Connection disconnected")), connection2?.policy === "disabled" && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t("This chat type is disabled in WeChat access settings.")), /* @__PURE__ */ import_react72.default.createElement("label", null, t(target.kind === "room" ? "WeChat group" : "WeChat user"), /* @__PURE__ */ import_react72.default.createElement("select", { "aria-label": t(target.kind === "room" ? "WeChat group" : "WeChat user"), value: choice, disabled: busy || !editable, onChange: (event) => setChoice(event.target.value) }, /* @__PURE__ */ import_react72.default.createElement("option", { value: "" }, t("Select…")), candidates.map((row) => /* @__PURE__ */ import_react72.default.createElement("option", { key: row.chatId, value: row.chatId, disabled: row.linkedElsewhere }, target.kind === "room" ? groupLabel(row.chatId, row.label) : row.label === row.chatId ? row.chatId : `${row.label} · ${row.chatId}`, row.linkedElsewhere ? ` (${t("Linked elsewhere")})` : "")), /* @__PURE__ */ import_react72.default.createElement("option", { value: "manual" }, t("Enter a chat ID…")))), !candidates.length && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t(target.kind === "room" ? "No groups discovered. Send a message in the WeChat group, then refresh." : "No users discovered. Send a private message to the selected WeChat connection, then refresh.")), choice === "manual" && /* @__PURE__ */ import_react72.default.createElement("label", null, t("WeChat chat ID"), /* @__PURE__ */ import_react72.default.createElement("input", { "aria-label": t("WeChat chat ID"), value: manualId, placeholder: target.kind === "room" ? "xxx@chatroom" : t("Private chat ID"), disabled: busy || !editable, onChange: (event) => setManualId(event.target.value) })), chatId && !typeValid && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note", role: "alert" }, t(target.kind === "room" ? "Choose a group ID ending in @chatroom." : "Group IDs cannot be linked to a private Bot chat.")), /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable || connection2?.state !== "ready" || connection2?.policy === "disabled" || !chatId || !typeValid || alreadyLinked, onClick: () => void update({ provider, chatId }) }, t("Link chat")), /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-wechat-existing" }, view.links.map((row) => {
     const label3 = view.chats.find((chat) => chat.provider === row.provider && chat.chatId === row.chatId)?.label;
-    return /* @__PURE__ */ import_react70.default.createElement("div", { className: "mek-wechat-row", key: JSON.stringify([row.provider, row.chatId]) }, /* @__PURE__ */ import_react70.default.createElement("span", null, providerName2(row.provider), " · ", target.kind === "room" ? groupLabel(row.chatId, label3) : label3 || row.chatId), /* @__PURE__ */ import_react70.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable, "aria-label": t("Unlink {id}", { id: row.chatId }), onClick: () => void update({ ...row, remove: true }) }, t("Unlink")));
-  })), /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection2?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react70.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
+    return /* @__PURE__ */ import_react72.default.createElement("div", { className: "mek-wechat-row", key: JSON.stringify([row.provider, row.chatId]) }, /* @__PURE__ */ import_react72.default.createElement("span", null, providerName2(row.provider), " · ", target.kind === "room" ? groupLabel(row.chatId, label3) : label3 || row.chatId), /* @__PURE__ */ import_react72.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || !editable, "aria-label": t("Unlink {id}", { id: row.chatId }), onClick: () => void update({ ...row, remove: true }) }, t("Unlink")));
+  })), /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t("Links save immediately. Existing WeChat access rules still apply. Multiple chats linked here share visible replies."), connection2?.requireMention ? ` ${t("Mention the WeChat account in group messages.")}` : ""), view.deliveryFailed && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-error", role: "alert" }, t("A recent WeChat reply failed to send. Check the connection in WeChat settings."))), view?.status !== "ready" && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t("Open DSH settings → WeChat to enable and configure a connection. Existing links are kept.")), !editable && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-note" }, t("This team is read-only.")), error && /* @__PURE__ */ import_react72.default.createElement("p", { className: "bt-error", role: "alert" }, error)));
 }
 var WECHAT_LINKS_CSS = `
 .mek-wechat-links{min-width:0;display:flex;flex-direction:column;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--bt-line)}
@@ -23479,15 +24542,15 @@ var WECHAT_LINKS_CSS = `
 `;
 
 // src/client/mek/session-queue.jsx
-var import_react71 = __toESM(require("react"), 1);
+var import_react73 = __toESM(require("react"), 1);
 var QUEUE_SHOW_DELAY = 500;
 var humanQueue = (value) => ["next-step", "next-turn"].flatMap((placement) => (value?.[placement] ?? []).filter((item) => item.source?.kind === "user").map((item) => ({ id: item.id, placement, text: (item.content ?? []).filter((part) => part.type === "text").map((part) => part.text).join("\n"), attachments: (item.content ?? []).filter((part) => ["image", "file"].includes(part.type)).length })));
 function QueuePopover({ count, unavailable, children }) {
-  const [open, setOpen] = (0, import_react71.useState)(false);
-  const dock = (0, import_react71.useRef)(null), trigger = (0, import_react71.useRef)(null);
-  const id = (0, import_react71.useId)();
+  const [open, setOpen] = (0, import_react73.useState)(false);
+  const dock = (0, import_react73.useRef)(null), trigger = (0, import_react73.useRef)(null);
+  const id = (0, import_react73.useId)();
   const label3 = unavailable ? t("Message queue unavailable") : t("Queued messages: {count}", { count });
-  (0, import_react71.useEffect)(() => {
+  (0, import_react73.useEffect)(() => {
     if (!open) return void 0;
     const closeOutside = (event) => {
       if (!dock.current?.contains(event.target)) setOpen(false);
@@ -23495,12 +24558,12 @@ function QueuePopover({ count, unavailable, children }) {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [open]);
-  return /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-dock", ref: dock, onKeyDown: (event) => {
+  return /* @__PURE__ */ import_react73.default.createElement("div", { className: "mek-queue-dock", ref: dock, onKeyDown: (event) => {
     if (event.key !== "Escape" || !open) return;
     event.stopPropagation();
     setOpen(false);
     trigger.current?.focus();
-  } }, /* @__PURE__ */ import_react71.default.createElement(
+  } }, /* @__PURE__ */ import_react73.default.createElement(
     "button",
     {
       type: "button",
@@ -23512,18 +24575,18 @@ function QueuePopover({ count, unavailable, children }) {
       "aria-controls": open ? id : void 0,
       onClick: () => setOpen((value) => !value)
     },
-    /* @__PURE__ */ import_react71.default.createElement(ClockIcon, { size: 14 }),
-    /* @__PURE__ */ import_react71.default.createElement("span", { "aria-hidden": "true" }, unavailable ? "!" : count > 99 ? "99+" : count)
-  ), open && /* @__PURE__ */ import_react71.default.createElement("section", { className: "mek-session-queue", id, "aria-label": t("Pending messages") }, children));
+    /* @__PURE__ */ import_react73.default.createElement(ClockIcon, { size: 14 }),
+    /* @__PURE__ */ import_react73.default.createElement("span", { "aria-hidden": "true" }, unavailable ? "!" : count > 99 ? "99+" : count)
+  ), open && /* @__PURE__ */ import_react73.default.createElement("section", { className: "mek-session-queue", id, "aria-label": t("Pending messages") }, children));
 }
 function QueueRows({ session, editable }) {
   const source = session.projections.faceOf("inbox");
-  const snapshot = (0, import_react71.useSyncExternalStore)(source.subscribe, source.getSnapshot);
+  const snapshot = (0, import_react73.useSyncExternalStore)(source.subscribe, source.getSnapshot);
   const items = humanQueue(snapshot);
   const hasItems = items.length > 0;
-  const [visible, setVisible] = (0, import_react71.useState)(false);
-  const [busy, setBusy] = (0, import_react71.useState)(null), [error, setError] = (0, import_react71.useState)("");
-  (0, import_react71.useEffect)(() => {
+  const [visible, setVisible] = (0, import_react73.useState)(false);
+  const [busy, setBusy] = (0, import_react73.useState)(null), [error, setError] = (0, import_react73.useState)("");
+  (0, import_react73.useEffect)(() => {
     if (!hasItems) {
       setVisible(false);
       setError("");
@@ -23546,12 +24609,12 @@ function QueueRows({ session, editable }) {
     }
   };
   if (!visible || !hasItems) return null;
-  return /* @__PURE__ */ import_react71.default.createElement(QueuePopover, { count: items.length }, /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-heading" }, t("Pending messages")), items.map((item) => /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-row", key: item.id, "data-queue-id": item.id }, /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-text" }, /* @__PURE__ */ import_react71.default.createElement("span", { className: "bt-note" }, t(item.placement === "next-step" ? "Entering current turn" : "Waiting for next turn")), /* @__PURE__ */ import_react71.default.createElement("p", null, item.text || t("Attachment message"), item.attachments ? ` · ${t("{count} attachments", { count: item.attachments })}` : "")), /* @__PURE__ */ import_react71.default.createElement("div", { className: "mek-queue-actions" }, item.placement === "next-turn" && /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "steer") }, t("Send into current turn")), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "remove") }, t("Remove"))))), error && /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-error", role: "alert" }, error));
+  return /* @__PURE__ */ import_react73.default.createElement(QueuePopover, { count: items.length }, /* @__PURE__ */ import_react73.default.createElement("div", { className: "mek-queue-heading" }, t("Pending messages")), items.map((item) => /* @__PURE__ */ import_react73.default.createElement("div", { className: "mek-queue-row", key: item.id, "data-queue-id": item.id }, /* @__PURE__ */ import_react73.default.createElement("div", { className: "mek-queue-text" }, /* @__PURE__ */ import_react73.default.createElement("span", { className: "bt-note" }, t(item.placement === "next-step" ? "Entering current turn" : "Waiting for next turn")), /* @__PURE__ */ import_react73.default.createElement("p", null, item.text || t("Attachment message"), item.attachments ? ` · ${t("{count} attachments", { count: item.attachments })}` : "")), /* @__PURE__ */ import_react73.default.createElement("div", { className: "mek-queue-actions" }, item.placement === "next-turn" && /* @__PURE__ */ import_react73.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "steer") }, t("Send into current turn")), /* @__PURE__ */ import_react73.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: !editable || !!busy, onClick: () => void update(item.id, "remove") }, t("Remove"))))), error && /* @__PURE__ */ import_react73.default.createElement("p", { className: "bt-error", role: "alert" }, error));
 }
 function SessionQueue({ ctx, sessionId, editable = true }) {
-  const [state, setState] = (0, import_react71.useState)(null);
-  const [attempt, setAttempt] = (0, import_react71.useState)(0);
-  (0, import_react71.useEffect)(() => {
+  const [state, setState] = (0, import_react73.useState)(null);
+  const [attempt, setAttempt] = (0, import_react73.useState)(0);
+  (0, import_react73.useEffect)(() => {
     let active = true, reference, timer;
     setState(null);
     const failed = (error) => {
@@ -23573,11 +24636,11 @@ function SessionQueue({ ctx, sessionId, editable = true }) {
       reference?.release();
     };
   }, [ctx, sessionId, attempt]);
-  if (state?.unavailable) return /* @__PURE__ */ import_react71.default.createElement(QueuePopover, { unavailable: true }, /* @__PURE__ */ import_react71.default.createElement("p", { className: "bt-note", role: "status", "data-queue-error": state.error?.code ?? state.error?.name }, t("The pending queue is unavailable. Open this session in DSH to check it.")), /* @__PURE__ */ import_react71.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
+  if (state?.unavailable) return /* @__PURE__ */ import_react73.default.createElement(QueuePopover, { unavailable: true }, /* @__PURE__ */ import_react73.default.createElement("p", { className: "bt-note", role: "status", "data-queue-error": state.error?.code ?? state.error?.name }, t("The pending queue is unavailable. Open this session in DSH to check it.")), /* @__PURE__ */ import_react73.default.createElement("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
     setState(null);
     setAttempt(0);
   } }, t("Retry")));
-  return state?.session ? /* @__PURE__ */ import_react71.default.createElement(QueueRows, { session: state.session, editable }) : null;
+  return state?.session ? /* @__PURE__ */ import_react73.default.createElement(QueueRows, { session: state.session, editable }) : null;
 }
 var SESSION_QUEUE_CSS = `
 .mek-queue-dock{display:flex;flex:none}
@@ -23594,17 +24657,17 @@ var SESSION_QUEUE_CSS = `
 `;
 
 // src/client/mek/view.jsx
-var import_react72 = __toESM(require("react"), 1);
+var import_react74 = __toESM(require("react"), 1);
 var STYLES = TASK_PROGRESS_CSS + TURN_ERROR_CSS + SHELL_CSS + CONVERSATION_CSS + SIDEBAR_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS + MODEL_CSS + FOLDER_CSS + AVATAR_LIBRARY_CSS + PROVIDERS_CSS + SECRET_CSS + USAGE_CSS + FEEDBACK_CSS + ABOUT_CSS + MEMBER_CSS + USER_MESSAGE_CSS + BROWSER_CSS + WIDGET_CSS2 + HANDOFF_CSS + SIDE_CSS + chat_default;
 function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, viewport }) {
-  const team = (0, import_react72.useMemo)(() => {
+  const team = (0, import_react74.useMemo)(() => {
     const value = createTeam(teamState);
     value.actions.schedules = void 0;
     value.actions.composeGoal = void 0;
     attachAgentActions(value, ctx);
     return value;
   }, [ctx, teamState]);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react74.useEffect)(() => {
     const stopWatching = watchDeletedSubjects(team);
     const stopRemembering = rememberConversation(team);
     const stop = team.start();
@@ -23615,30 +24678,49 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, vi
     };
   }, [team]);
   const { hooks, actions } = team;
-  actions.sessionPermission = ctx.sessions.retain ? (sessionId) => /* @__PURE__ */ import_react72.default.createElement(SessionPermissions, { key: sessionId, ctx, sessionId }) : void 0;
-  const board = (0, import_react72.useSyncExternalStore)(projectBoard.subscribe, projectBoard.getSnapshot);
-  const [boardOpen, setBoardOpen] = (0, import_react72.useState)(false);
-  const [taskId, setTaskId] = (0, import_react72.useState)();
-  actions.TaskPanel = (0, import_react72.useMemo)(() => function TaskPanel({ sessionId, mode }) {
+  actions.sessionPermission = ctx.sessions.retain ? (sessionId) => /* @__PURE__ */ import_react74.default.createElement(SessionPermissions, { key: sessionId, ctx, sessionId }) : void 0;
+  const board = (0, import_react74.useSyncExternalStore)(projectBoard.subscribe, projectBoard.getSnapshot);
+  const [boardOpen, setBoardOpen] = (0, import_react74.useState)(false);
+  const [taskId, setTaskId] = (0, import_react74.useState)();
+  const [review, setReview] = (0, import_react74.useState)(null);
+  actions.openReview = (task, isTodo) => setReview({ task, isTodo });
+  const openBoardTask = board?.Drawer ? setBoardOpen : void 0;
+  actions.TaskPanel = (0, import_react74.useMemo)(() => function TaskPanel({ sessionId, mode, navigation }) {
     const roster2 = hooks.useRoster((value) => value);
     const bot = roster2.byId[sessionId];
     const room2 = roster2.roomsById[sessionId];
     const owner2 = room2 ?? bot;
-    return /* @__PURE__ */ import_react72.default.createElement(ConversationTaskPanel, { team, ctx, sessionId, owner: owner2, group: Boolean(room2), taskId: mode === "source" ? taskId : void 0, mode });
-  }, [team, ctx, hooks, taskId]);
-  actions.WechatLinks = (0, import_react72.useMemo)(() => function Links(props) {
-    return /* @__PURE__ */ import_react72.default.createElement(WechatLinks, { ...props, editable: !team.roster.getSnapshot().readOnly });
+    return /* @__PURE__ */ import_react74.default.createElement(ConversationTaskPanel, { navigation, team, ctx, sessionId, owner: owner2, group: Boolean(room2), taskId: mode === "source" ? taskId : void 0, mode, openBoardTask });
+  }, [team, ctx, hooks, taskId, openBoardTask]);
+  actions.WechatLinks = (0, import_react74.useMemo)(() => function Links(props) {
+    return /* @__PURE__ */ import_react74.default.createElement(WechatLinks, { ...props, editable: !team.roster.getSnapshot().readOnly });
   }, [team]);
-  actions.Queue = (0, import_react72.useMemo)(() => function Queue({ sessionId }) {
-    const roster2 = (0, import_react72.useSyncExternalStore)(team.roster.subscribe, team.roster.getSnapshot);
+  actions.Queue = (0, import_react74.useMemo)(() => function Queue({ sessionId }) {
+    const roster2 = (0, import_react74.useSyncExternalStore)(team.roster.subscribe, team.roster.getSnapshot);
     const owner2 = roster2.byId[sessionId] ?? roster2.roomsById[sessionId];
     const part = owner2 ? currentPart(owner2) : sessionId;
-    return ctx.sessions.retain ? /* @__PURE__ */ import_react72.default.createElement(SessionQueue, { key: part, ctx, sessionId: part, editable: !roster2.readOnly }) : null;
+    return ctx.sessions.retain ? /* @__PURE__ */ import_react74.default.createElement(SessionQueue, { key: part, ctx, sessionId: part, editable: !roster2.readOnly }) : null;
   }, [team, ctx]);
   const shown = hooks.useShown((value) => value);
   const roster = hooks.useRoster((value) => value);
+  const showingTask = hooks.useUi((ui2) => ui2.details === shown && ui2.tab === "sourceTask" && ui2.view === "details");
+  const items = (0, import_react74.useMemo)(() => deliveries(roster), [roster]);
+  const openDelivery = ({ target, focus }, reviewResult = false) => {
+    if (focus.boardLink && openBoardTask && (focus.status === "review" || focus.decision && focus.status !== "paused")) {
+      openBoardTask(focus.boardLink);
+      return;
+    }
+    if (reviewResult && focus.status === "review" && !focus.boardLink && !roster.readOnly) {
+      actions.openReview(focus, roster.todos?.some((todo) => todo.id === focus.id) ?? false);
+      return;
+    }
+    const bot = roster.byId[target];
+    if (target !== shown && (!bot || currentPart(bot) !== shown)) actions.openSession(target);
+    setTaskId(focus.id);
+    actions.showDetails(bot ? currentPart(bot) : target, "sourceTask");
+  };
   const prefs = roster.prefs;
-  (0, import_react72.useEffect)(() => {
+  (0, import_react74.useEffect)(() => {
     const root = sceneRoot();
     if (!root) return;
     root.dataset.btMotion = prefs?.motion ?? "normal";
@@ -23646,7 +24728,7 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, vi
     root.style.setProperty("--bt-msg-w", String(widthOf(prefs) / 100));
     root.style.setProperty("--bt-flat-w", String(flatWidthOf(prefs) / 100));
   }, [prefs]);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react74.useEffect)(() => {
     if (!requests) return;
     let stopped = false;
     const show2 = async () => {
@@ -23662,8 +24744,15 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, vi
         actions.openSession(id);
         if (typeof request !== "string") {
           setBoardOpen(false);
-          setTaskId(request.taskId);
-          actions.showDetails(roomsById[id] ? id : currentPart(target), request.taskId ? "sourceTask" : "details");
+          const snapshot = team.roster.getSnapshot();
+          const todo = request.review && snapshot.todos?.find((item) => item.id === request.taskId);
+          const delivery = request.review && (todo || snapshot.tasks?.find((item) => item.id === request.taskId));
+          if (delivery?.status === "review" && !delivery.boardLink && !snapshot.readOnly) {
+            actions.openReview(delivery, Boolean(todo));
+          } else {
+            setTaskId(request.taskId);
+            actions.showDetails(roomsById[id] ? id : currentPart(target), request.taskId ? "sourceTask" : "details");
+          }
         }
       }
       requests.set(null);
@@ -23677,12 +24766,12 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, vi
       document.removeEventListener("visibilitychange", show2);
     };
   }, [team, requests]);
-  const OverviewPage = (0, import_react72.useMemo)(() => function OverviewPage2() {
-    return /* @__PURE__ */ import_react72.default.createElement(TeamOverview, { team, ctx, embedded: true });
+  const OverviewPage = (0, import_react74.useMemo)(() => function OverviewPage2() {
+    return /* @__PURE__ */ import_react74.default.createElement(TeamOverview, { team, ctx, embedded: true });
   }, [team, ctx]);
-  const hostSessions = (0, import_react72.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
-  const ownSessions = (0, import_react72.useSyncExternalStore)(team.sessions.subscribe, team.sessions.getSnapshot);
-  const sessionList = (0, import_react72.useMemo)(() => {
+  const hostSessions = (0, import_react74.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
+  const ownSessions = (0, import_react74.useSyncExternalStore)(team.sessions.subscribe, team.sessions.getSnapshot);
+  const sessionList = (0, import_react74.useMemo)(() => {
     const byId = Object.fromEntries(Object.entries(hostSessions.byId).map(([id, row]) => [id, { ...row, retainedBy: {} }]));
     for (const [id, row] of Object.entries(ownSessions.byId)) byId[id] = { ...byId[id], retainedBy: {}, ...row };
     return { ...ownSessions, byId };
@@ -23696,14 +24785,14 @@ function TeamView({ ctx, requests, teamState, useSessionStatus, projectBoard, vi
   };
   const themed = themeCss(allThemes()[prefs?.theme] ?? allThemes().deepseek, prefs?.accent);
   const owner = roster.roomsById[shown] ?? roster.byId[shown];
-  return /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react72.default.createElement(TeamHeader, { team, views, openProjectBoard: board?.Drawer && owner ? () => setBoardOpen(true) : void 0 }), /* @__PURE__ */ import_react72.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, { key: shown }, /* @__PURE__ */ import_react72.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react72.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react72.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react72.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react72.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react72.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react72.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react72.default.createElement(ErrorToast, { ...views }), boardOpen && board?.Drawer && owner && /* @__PURE__ */ import_react72.default.createElement(board.Drawer, { sessionId: currentPart(owner), close: () => setBoardOpen(false) })));
+  return /* @__PURE__ */ import_react74.default.createElement(import_react74.default.Fragment, null, /* @__PURE__ */ import_react74.default.createElement("style", null, scopeCss(themed)), /* @__PURE__ */ import_react74.default.createElement("div", { className: "dsb-frame mek-team-frame" }, /* @__PURE__ */ import_react74.default.createElement(TeamHeader, { inbox: items.filter((item) => item.attention), openDelivery: (item) => openDelivery(item, true), team, views, openProjectBoard: board?.Drawer && owner ? () => setBoardOpen(true) : void 0 }), /* @__PURE__ */ import_react74.default.createElement("main", { className: "dsb-main dsb_centerCol", "data-mek-session": shown }, shown && /* @__PURE__ */ import_react74.default.createElement(import_react74.default.Fragment, { key: shown }, /* @__PURE__ */ import_react74.default.createElement("div", { className: "dsb-head" }, /* @__PURE__ */ import_react74.default.createElement(HeaderPill, { ...views, showTitle: false, sessionId: shown, useSession: team.sessionHook(shown) })), /* @__PURE__ */ import_react74.default.createElement(Delivery, { sourceId: showingTask ? taskId : void 0, items: items.filter((item) => item.target === owner?.id), roster, open: openDelivery }), /* @__PURE__ */ import_react74.default.createElement(TaskAttention, { team, sessionId: shown }), roster.roomsById[shown] ? /* @__PURE__ */ import_react74.default.createElement(GroupChat, { sessionId: shown, team }) : /* @__PURE__ */ import_react74.default.createElement(Chat, { sessionId: shown, team }, useSessionStatus && /* @__PURE__ */ import_react74.default.createElement(NativeQuestion, { useSessionStatus, sessionId: shown })))), /* @__PURE__ */ import_react74.default.createElement(Overlays, { ...views, embedded: true }), /* @__PURE__ */ import_react74.default.createElement(ErrorToast, { ...views }), review && /* @__PURE__ */ import_react74.default.createElement(ReviewDialog, { team, ctx, task: review.task, isTodo: review.isTodo, close: () => setReview(null) }), boardOpen && board?.Drawer && owner && /* @__PURE__ */ import_react74.default.createElement(board.Drawer, { projectId: boardOpen.projectId, cardId: boardOpen.cardId, sessionId: currentPart(owner), close: () => setBoardOpen(false) })));
 }
 function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, projectBoard }) {
-  const root = (0, import_react72.useRef)(null);
-  const [ready, setReady] = (0, import_react72.useState)(false);
-  const [viewport, setViewport] = (0, import_react72.useState)(0);
-  (0, import_react72.useLayoutEffect)(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState]);
-  (0, import_react72.useLayoutEffect)(() => {
+  const root = (0, import_react74.useRef)(null);
+  const [ready, setReady] = (0, import_react74.useState)(false);
+  const [viewport, setViewport] = (0, import_react74.useState)(0);
+  (0, import_react74.useLayoutEffect)(() => teamState.start(ctx.layout.panelInfo, panelId), [ctx, panelId, teamState]);
+  (0, import_react74.useLayoutEffect)(() => {
     const release = mountScene(root.current);
     const measure = () => setViewport(root.current?.clientWidth ?? 0);
     const observer = new ResizeObserver(measure);
@@ -23722,7 +24811,7 @@ function NativeBot({ ctx, panelId, requests, teamState, useSessionStatus, projec
       release();
     };
   }, []);
-  return /* @__PURE__ */ import_react72.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react72.default.createElement("style", null, scopeCss(STYLES + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react72.default.createElement(TeamView, { ctx, requests, teamState, useSessionStatus, projectBoard, viewport }));
+  return /* @__PURE__ */ import_react74.default.createElement("div", { ref: root, className: "mek-bot-scene", style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0, position: "relative", contain: "layout paint", isolation: "isolate", overflow: "hidden" } }, /* @__PURE__ */ import_react74.default.createElement("style", null, scopeCss(STYLES + DELIVERY_CSS + TASK_CSS + LEDGER_CSS + ARTIFACT_CSS + OVERVIEW_CSS + BROWSER_WORKSPACE_CSS + TEAM_HEADER_CSS + COMPACT_HEADER_CSS + PERMISSION_CSS + TODO_CSS + TODO_SCHEDULE_CSS + TASK_PANEL_CSS + WECHAT_LINKS_CSS + SESSION_QUEUE_CSS)), ready && /* @__PURE__ */ import_react74.default.createElement(TeamView, { ctx, requests, teamState, useSessionStatus, projectBoard, viewport }));
 }
 
 // src/client/approval-notices.js
@@ -24007,7 +25096,7 @@ function createTeamState(locale) {
 }
 
 // src/client/mek/index.jsx
-var import_react73 = __toESM(require("react"), 1);
+var import_react75 = __toESM(require("react"), 1);
 var inject = ["slots", "layout", "sessions", "uiWorkspace"];
 var PANEL = "mek-bot";
 function apply(ctx) {
@@ -24019,8 +25108,8 @@ function apply(ctx) {
     return () => projectBoard.set(null);
   });
   ctx.provide?.("mekBotUi", {
-    openTasks(targetId, taskId) {
-      requests.set({ targetId, taskId });
+    openTasks(targetId, taskId, review = false) {
+      requests.set({ targetId, taskId, review });
       ctx.layout.selectPanel(PANEL);
     }
   });
@@ -24032,9 +25121,9 @@ function apply(ctx) {
     },
     shownSession: () => sceneRoot()?.querySelector("[data-mek-session]")?.dataset.mekSession ?? null
   }));
-  const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react73.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react73.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react73.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
+  const Icon = ({ size = 20 }) => /* @__PURE__ */ import_react75.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", "aria-hidden": "true" }, /* @__PURE__ */ import_react75.default.createElement("rect", { x: "4", y: "6", width: "16", height: "14", rx: "5" }), /* @__PURE__ */ import_react75.default.createElement("path", { d: "M12 3v3M8 11h1m6 0h1m-8 5h8" }));
   ctx.slots.inject("main", () => {
-    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react73.default.createElement(NativeBot, { ctx, panelId: PANEL, requests, teamState, useSessionStatus, projectBoard }));
+    ctx.slots.register({ name: "main", key: PANEL }, ({ useSessionStatus }) => /* @__PURE__ */ import_react75.default.createElement(NativeBot, { ctx, panelId: PANEL, requests, teamState, useSessionStatus, projectBoard }));
     ctx.effect(() => rememberPanel(ctx.layout, PANEL));
   });
   ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: -50, label: () => "Bot" }, Icon));

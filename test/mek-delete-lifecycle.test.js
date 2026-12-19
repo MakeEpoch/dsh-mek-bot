@@ -59,7 +59,7 @@ const feedControllers=new Set()
 let nativeStatuses=new Map()
 const nativeListeners=new Set()
 const sessionStatus={getSnapshot:()=>nativeStatuses,subscribe:listener=>{nativeListeners.add(listener);return()=>nativeListeners.delete(listener)}}
-const roster = () => ({revision,todos:todoFixtures,mainBotId:'main',mainBotIds:['main'],bots:[{id:'main',name:'Chief',model:'mock/model',createdAt:1},...(deleted ? [] : [{id:'delete',name:'Delete Selected',model:'mock/model',createdAt:2}]),{id:'keep',name:'Keeper',pinned:favorites.has('keep'),model:'mock/model',createdAt:3}],rooms:groupEnabled?[{id:'group-fixture',sessionId:groupSessionId,name:'Fixture group',members:['main','keep'],admin:'main'},{id:'other-group',name:'Other group',members:['main','keep'],admin:'main'}]:[],agents:[],tasks:[...(groupEnabled?[{id:'group-task',owner:'main',originSessionId:'group-fixture',status:'review',title:'Only this group task',summary:'A，记得分工哦',work:[],decisions:[],deliveries:[]},{id:'other-task',owner:'main',originSessionId:'other-group',status:'review',summary:'Different group task',work:[],decisions:[],deliveries:[]}]:[]),{id:'root',owner:'main',status:'needs_decision',summary:'A delegated example',work:[{id:'worker',name:'Keeper',status:'waiting_decision'}],decisions:[{id:'question',status:'open',question:'Which project convention?'}],deliveries:[]},{id:'missing-report',owner:'main',status:'needs_report',summary:'Returned work needs evidence',work:[{id:'missing-worker',name:'Keeper',status:'needs_report',result:'Existing result retained'}],decisions:[],deliveries:[]},{id:'awaiting-review',owner:'main',status:'review',summary:'Verified result awaits acceptance',work:[{id:'reported-worker',name:'Keeper',status:'review',report:{summary:'Verified result',evidence:'Regression passed'}}],decisions:[],deliveries:[]}],exchangeTurns:{},questions:{},views:pendingPanel?{main:pendingPanel}:{},models:[{ref:'mock/model',name:'Mock',provider:'mock'}],modelsKey:'mock',defaultModel:'mock/model',colors:['blue'],prefs:{},memory:false,browser:false,activity:{},secretRequests:{keep:[{id:'secure-fixture',name:'FIXTURE_ONLY',kind:'fill',purpose:'Mock credential request',sessionId:'keep',taskOwner:'main',status:'pending'}]},work:{bots:doing?{main:doing}:{},rooms:groupWork.length?{'group-fixture':groupWork}:{},approvals:[{id:'approval-fixture',taskOwner:'main',botId:'keep',tool:'read_file',answerable:true,detail:{text:'Fixture approval remains visible'}},...(groupApproval?[{id:'group-approval',botId:'keep',roomId:'group-fixture',at:Date.now(),tool:'write_file'}]:[])]}})
+const roster = () => ({revision,todos:todoFixtures,mainBotId:'main',mainBotIds:['main'],bots:[{id:'main',name:'Chief',model:'mock/model',createdAt:1},...(deleted ? [] : [{id:'delete',name:'Delete Selected',model:'mock/model',createdAt:2}]),{id:'keep',name:'Keeper',pinned:favorites.has('keep'),model:'mock/model',createdAt:3}],rooms:groupEnabled?[{id:'group-fixture',sessionId:groupSessionId,name:'Fixture group',members:['main','keep'],admin:'main'},{id:'other-group',name:'Other group',members:['main','keep'],admin:'main'}]:[],agents:[],tasks:[...(groupEnabled?[{id:'group-task',owner:'main',originSessionId:'group-fixture',status:'review',title:'Only this group task',summary:'A，记得分工哦',work:[],decisions:[],deliveries:[]},{id:'other-task',owner:'main',originSessionId:'other-group',status:'review',summary:'Different group task',work:[],decisions:[],deliveries:[]}]:[]),{id:'root',owner:'main',status:'needs_decision',summary:'A delegated example',goal:'Verify the release',criteria:['Check package','Check service'],work:[{id:'worker',name:'Keeper',status:'waiting_decision'}],decisions:[{id:'question',status:'open',question:'Which project convention?'}],deliveries:[]},{id:'missing-report',owner:'main',status:'needs_report',summary:'Returned work needs evidence',work:[{id:'missing-worker',name:'Keeper',status:'needs_report',result:'Existing result retained'}],decisions:[],deliveries:[]},{id:'awaiting-review',owner:'main',status:'review',summary:'Verified result awaits acceptance',work:[{id:'reported-worker',name:'Keeper',status:'review',report:{summary:'Verified result',evidence:'Regression passed'}}],decisions:[],deliveries:[]}],exchangeTurns:{},questions:{},views:pendingPanel?{main:pendingPanel}:{},models:[{ref:'mock/model',name:'Mock',provider:'mock'}],modelsKey:'mock',defaultModel:'mock/model',colors:['blue'],prefs:{},memory:false,browser:false,activity:{},secretRequests:{keep:[{id:'secure-fixture',name:'FIXTURE_ONLY',kind:'fill',purpose:'Mock credential request',sessionId:'keep',taskOwner:'main',status:'pending'}]},work:{bots:doing?{main:doing}:{},rooms:groupWork.length?{'group-fixture':groupWork}:{},approvals:[{id:'approval-fixture',taskOwner:'main',botId:'keep',tool:'read_file',answerable:true,detail:{text:'Fixture approval remains visible'}},...(groupApproval?[{id:'group-approval',botId:'keep',roomId:'group-fixture',at:Date.now(),tool:'write_file'}]:[])]}})
 const fetch = async (url,options={}) => {
  if(url.startsWith('api/bot/feed')) return new Response(new ReadableStream({ start(controller) {
   feedControllers.add(controller)
@@ -137,7 +137,6 @@ async function click(selector) {
  if(!node) throw new Error(`Missing ${selector}`)
  await act(async()=>{node.focus();node.click();await pause()})
 }
-async function tab(name) {const node=[...document.querySelectorAll('.bt-tabs [role="tab"]')].find(node=>node.textContent===name);assert.ok(node,`Missing tab ${name}`);await act(async()=>{node.click();await pause()})}
 async function see() {await act(async()=>{for(const observer of [...intersections])observer.callback([...observer.targets].map(target=>({target,isIntersecting:true,intersectionRatio:1})));await pause()})}
 async function sourceTask(id,target='main') { await act(async()=>{botUi.openTasks(target,id);await pause()}) }
 try {
@@ -193,6 +192,15 @@ try {
  await act(async()=>{botUi.openTasks('main','root');await pause()})
  assert.deepEqual([...document.querySelectorAll('.mek-task-panel [data-task-id]')].map(node=>node.dataset.taskId),['root'])
  assert.ok(![...document.querySelectorAll('.bt-tabs [role=tab]')].some(node=>node.textContent==='Tasks'))
+ assert.equal(document.querySelector('.mek-sheet-intro h2').textContent,'A delegated example')
+ assert.equal(document.querySelector('.mek-sheet-info p').textContent,'Verify the release')
+ assert.equal(document.querySelectorAll('.mek-sheet-info li').length,2)
+ await click('.mek-sheet-actions > button')
+ assert.ok(document.querySelector('.mek-sheet-menu [data-danger]'))
+ await click('.mek-sheet-actions > button')
+ assert.equal(document.querySelector('.mek-task-drawer .bt-tabs'),null)
+ assert.equal(document.querySelector('.mek-task-drawer .mek-task-options'),null)
+ await click('.mek-sheet-bar [aria-label="Conversation details"]')
  await click('[aria-label="Edit Bot"]')
  await act(async()=>{[...document.querySelectorAll('summary')].find(node=>node.textContent==='Conversation execution settings').click();await pause()})
  assert.ok([...document.querySelectorAll('summary')].some(node=>node.textContent==='Automatic dispatch'))
@@ -247,7 +255,7 @@ try {
  assert.match(document.querySelector('[data-chat-flow]').textContent,/Choose a panel/)
  assert.equal(document.querySelectorAll('.dv-q').length,1)
  await sourceTask('root')
- await tab('Details')
+ await click('.mek-sheet-bar [aria-label="Conversation details"]')
  assert.ok(document.querySelector('.dv-q'),'switching away from the board leaves the pending panel visible')
  await sourceTask('root')
  await click('.dv-q button.dv-q-opt:nth-child(2)')
@@ -380,7 +388,15 @@ try {
  assert.match(document.querySelector('.mek-task[data-task-state="needs_report"]').textContent, /Report required/)
  assert.match(document.querySelector('.mek-task[data-task-state="needs_report"] [role="status"]').textContent, /Use the returned result and evidence to add a report/)
  assert.match(document.querySelector('.mek-task[data-task-state="needs_report"]').textContent, /Existing result retained/)
- await sourceTask('awaiting-review')
+ assert.match(document.querySelector('.mek-delivery-main').textContent,/Returned work needs evidence/)
+ await click('.mek-sheet-bar [aria-label="Conversation details"]')
+ await click('[aria-label="Edit Bot"]')
+ await click('.mek-task-picker')
+ const choice=[...document.querySelectorAll('.mek-picker-menu button')].find(node=>node.textContent.includes('Verified result awaits acceptance'))
+ assert.ok(choice)
+ await act(async()=>{choice.click();await pause()})
+ assert.equal(document.querySelector('.mek-picker-menu'),null)
+ assert.match(document.querySelector('.mek-delivery-main').textContent,/Verified result awaits acceptance/)
  assert.match(document.querySelector('.mek-task[data-task-state="review"] [role="status"]').textContent, /ready for the owner to review and accept/)
  assert.match(document.querySelector('.mek-task[data-task-state="review"]').textContent, /Regression passed/)
  await click('[aria-label="Close details"]')
@@ -429,7 +445,13 @@ try {
  await act(async()=>{[...document.querySelectorAll('.bt-settings-item')].find(node=>node.textContent==='Team overview').click();await pause()})
  assert.equal(document.querySelector('.bt-settings-head h2').textContent, 'Team overview')
  assert.equal(document.querySelector('.mek-overview header'), null)
- for (let index=1;index<=6;index++) await click(`[aria-label="Team sections"] button:nth-child(${index})`)
+ const sections = [...document.querySelectorAll('[aria-label="Team sections"] button')]
+ assert.ok(sections.some(section => section.textContent === 'Outcomes'))
+ for (const section of sections) {
+  await act(async()=>{section.click();await pause()})
+  if (section.textContent === 'Outcomes') assert.match(document.querySelector('.mek-overview-content').textContent, /No outcome data available/)
+  if (section.textContent === 'Browser') break
+ }
  assert.match(document.querySelector('.mek-browser-workspace').textContent, /not enabled on this host/)
  assert.equal(document.querySelector('iframe'), null)
  await act(async()=>{[...document.querySelectorAll('.bt-settings-item')].find(node=>node.textContent==='Usage').click();await pause()})

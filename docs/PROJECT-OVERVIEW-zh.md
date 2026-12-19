@@ -310,42 +310,7 @@ README 里如实写着的：
 
 ## 八、如果要参与开发
 
-### 环境
-
-```sh
-cd ds-bot
-npm ci            # 只装构建工具 esbuild
-npm run harness   # 装测试用的 DSH 包（一次即可）
-```
-
-### 日常命令
-
-```sh
-npm run build                          # src/client → client.js
-npm test                               # 单测；client.js 过期也会失败
-node scripts/build-client.mjs --check  # 检查 client.js 是否同步
-npm run lint                           # oxlint
-```
-
-**改完要同时提交 `src/client/` 和 `client.js`**，后者是生成物但必须入库。
-
-### 分支规矩
-
-- 从最新 `dev` 切出，命名 `feat/<issue>-<name>` / `fix/<issue>-<name>` / `docs/<name>`
-- PR 提到 `dev`，不是 `main`
-- **不许 rebase 已推送的分支，不许 force-push**
-
-### 文档规矩（这条最特别）
-
-AGENTS.md 里明确要求：
-
-> **Every new feature, changed user flow, capability restriction or upstream adaptation must update its applicable documentation in the same change.**
-
-即：**文档和代码必须同一次改动里更新**。而且要求 **Remove obsolete descriptions**——不是往上加新段落，是改掉过时的描述。
-
-> A feature is not done while its documentation describes the old behavior.
-
-功能没做完的定义之一，就是**文档还在描述旧行为**。这条标准挺高的，但能防止文档烂掉。
+当前插件的分支、构建与验证流程见[贡献指南](../CONTRIBUTING.zh.md)。
 
 ---
 
