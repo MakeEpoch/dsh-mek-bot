@@ -109,3 +109,7 @@ The native details settings render an optional link editor supplied by `dsh-mek-
 `task-review` 在写入前核对任务更新时间；补报告及处理阻塞同时核对原派工和结果时间。补报告使用已有结果与已核对证据，不发消息、不创建派工。验收沿用原有问题、证据、送达与权限校验；处理阻塞复用原任务下的返工链。已开始的待办使用同一报告记录，验收和返工保留自己的版本及依赖校验。存量任务由用户核对后处理，升级不批量改写。
 
 `task-review` 的归档操作只关闭团队任务根记录，保存原因并保留子派工状态、结果、问题及送达记录。进行中的回合、排队消息、待决问题、未确认送达、凭据请求和仍占用的资源均阻止归档。已关联的计划和工作流使用各自的收尾入口。
+
+### MEK Agents 多引擎派工
+
+同一 profile 安装新版 MEK Agents 后，主 Bot 当前私聊可用 list_mek_agents 查看引擎，按 agent_id 查找或新建会话，再使用 send_agent_work 派工。保留 agentId、threadId、requestId 和 turnId，使用 read_agent_work 核对结果；accepted 不是完成，unknown 不得自动重发。follow_agent_chat 和 release_agent_chat 复用原有进展合并和私聊投递，停止跟进不会停止工作。stop_agent_work 仅中断指定轮次。审批由用户在工作台处理。旧 Codex 工具仍可单独使用。

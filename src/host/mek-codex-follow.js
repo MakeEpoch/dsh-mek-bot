@@ -4,6 +4,7 @@ const terminal = new Set(['completed', 'failed', 'interrupted'])
 const reportable = new Set(['running', 'waiting-approval', 'blocked', ...terminal])
 const blockerReasons = new Set(['waiting-input', 'system-error'])
 const validId = value => typeof value === 'string' && /^[\w.-]{1,160}$/.test(value)
+const validThread = id => validId(id) || /^mek:[a-z][a-z0-9-]{0,39}:[a-f0-9-]{36}$/.test(id)
 const digest = value => createHash('sha256').update(value).digest('hex')
 const MAX_PENDING = 12
 
@@ -104,11 +105,12 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
           await rt.ensureCapabilities?.(sessionId)
           if (!latest(live)) return
           if (privateSession(watch.botId) === sessionId) {
-            const facts = JSON.stringify({ threadId: live.threadId, turnId, state, kind, reason, progressRevision })
-            const instruction = stateInstruction(notice)
+            const agentId = /^mek:([^:]+):/.exec(live.threadId)?.[1]
+            const facts = JSON.stringify({ agentId, threadId: live.threadId, turnId, state, kind, reason, progressRevision })
+            const instruction = agentId ? stateInstruction(notice).replaceAll('read_codex_work', 'read_agent_work').replaceAll('Codex', 'MEK Agents') : stateInstruction(notice)
             await rt.ctx.sessionController.prompt({
               sessionId, requestId, mode: 'queue',
-              content: [{ type: 'text', text: `[MEK Codex follow update]\n${facts}\n${instruction} Do not start, change, stop, or approve work from an automatic update.` }],
+              content: [{ type: 'text', text: `[MEK ${agentId || 'Codex'} follow update]\n${facts}\n${instruction} Do not start, change, stop, or approve work from an automatic update.` }],
             }, AbortSignal.any([live.controller.signal, AbortSignal.timeout(30_000)]))
           }
         }
@@ -215,7 +217,7 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
     }
     for (const [threadId, watch] of Object.entries(watches())) {
       if (connection !== bridge) return
-      if (!validId(threadId) || !validId(watch?.id) || !privateSession(watch.botId)) {
+      if (!validThread(threadId) || !validId(watch?.id) || !privateSession(watch.botId)) {
         await saveWatch(threadId, undefined)
       } else if (!active.has(threadId)) {
         try { subscribe(connection.service, threadId, watch) } catch (error) { warn(error) }
@@ -245,7 +247,7 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
   }
 
   function check(threadId, botId) {
-    if (!validId(threadId)) throw new Error('Choose an exact Codex conversation ID.')
+    if (!validThread(threadId)) throw new Error('Choose an exact Codex conversation ID.')
     if (rt.readOnly() !== undefined || !privateSession(botId)) {
       throw new Error('Codex follow is available only in the current private chat of a Main Bot.')
     }

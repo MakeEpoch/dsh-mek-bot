@@ -13,6 +13,7 @@ test('the Main Bot sees available Codex operations and calls them without a conv
   const rt = {
     ctx: {
       inject(names, cb) {
+        if (names[0] === 'mekAgentBridge') return
         assert.deepEqual(names, ['mekCodexBridge'])
         cb({ get: () => service, effect(fn) { stop = fn() } })
       },
@@ -38,4 +39,24 @@ test('the Main Bot sees available Codex operations and calls them without a conv
   assert.equal(rt.teamToolOptions.get('create_codex_chat').when({ agent: actor.agent }), false)
   stop()
   assert.equal(rt.teamToolOptions.get(send.name).when({ agent: actor.agent }), false)
+})
+
+test('multi-agent tools use the named engine and reject non-main sessions', async () => {
+  let submitted, stop
+  const service = { version: 1, async send(args) { submitted = args; return { turnId: 'run' } } }
+  const rt = {
+    ctx: { inject([key], cb) { if (key === 'mekAgentBridge') cb({ get: () => service, effect(fn) { stop = fn() } }) } },
+    teamTools: [], chatOwners: new Map([['current', 'chief']]), isMain: () => true, chatOf: () => 'current',
+    load: async () => {}, readOnly: () => undefined,
+  }
+  install(rt)
+  const tool = rt.teamTools.find(t => t.name === 'send_agent_work')
+  const exec = { agent: { id: 'current' }, signal: new AbortController().signal, callId: 'a' }
+  const args = { agent_id: 'opencode', thread_id: 'x', instructions: 'test' }
+  await assert.rejects(tool.execute(args, { ...exec, agent: { id: 'room' } }))
+  await tool.execute(args, exec)
+  assert.equal(submitted.agentId, 'opencode')
+  assert.equal(submitted.threadId, 'x')
+  stop()
+  assert.equal(rt.teamToolOptions.get(tool.name).when(exec), false)
 })

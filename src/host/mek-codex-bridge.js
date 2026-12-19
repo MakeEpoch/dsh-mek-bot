@@ -15,23 +15,40 @@ const instruction = (args, exec) => ({
 })
 
 export function install(rt) {
-  let bridge
+  let bridge, agents, disconnect
   const followers = createCodexFollowers(rt)
-  rt.ctx.inject?.(['mekCodexBridge'], scope => {
-    const service = scope.get('mekCodexBridge')
-    if (service?.version !== 1) return
-    scope.effect(() => {
-      bridge = service
-      const disconnect = typeof service.follow === 'function' ? followers.connect(service) : undefined
-      rt.syncScopedTools?.()
-      return () => {
-        disconnect?.()
-        if (bridge !== service) return
-        bridge = undefined
-        rt.syncScopedTools?.()
-      }
-    }, 'mek-bot: MEK Codex operations')
-  })
+  function reconnect() {
+    disconnect?.()
+    const service = agents ? {
+      follow({ threadId }, listener) {
+        return agents.follow({ agentId: engineOf(threadId), threadId }, listener)
+      },
+      attach({ threadId }) {
+        return agents.attach({ agentId: engineOf(threadId), threadId })
+      },
+    } : bridge
+    disconnect = typeof service?.follow === 'function' ? followers.connect(service) : undefined
+    rt.syncScopedTools?.()
+  }
+  function engineOf(threadId) {
+    return /^mek:([a-z][a-z0-9-]*):/.exec(threadId)?.[1] ?? 'codex'
+  }
+  for (const key of ['mekCodexBridge', 'mekAgentBridge']) {
+    rt.ctx.inject?.([key], scope => {
+      const service = scope.get(key)
+      if (service?.version !== 1) return
+      scope.effect(() => {
+        if (key === 'mekCodexBridge') bridge = service
+        else agents = service
+        reconnect()
+        return () => {
+          if (bridge === service) bridge = undefined
+          if (agents === service) agents = undefined
+          reconnect()
+        }
+      }, 'mek-bot: ' + key)
+    })
+  }
 
   function isPrivateMain(sessionId) {
     const botId = rt.chatOwners.get(sessionId)
@@ -39,17 +56,44 @@ export function install(rt) {
   }
 
   function register(name, methods, description, parameters, run) {
+    const current = () => name.includes('_codex_') ? bridge : agents
     const available = service => methods.every(method => typeof service?.[method] === 'function')
     registerTeamTool(rt, defineTool({ name, description, parameters, output, async execute(args, exec) {
       await rt.load()
-      const service = bridge
+      const service = current()
       if (!isPrivateMain(exec.agent?.id) || rt.readOnly() !== undefined) {
         throw new Error('Codex tools are available only in the current private chat of a Main Bot.')
       }
       if (!available(service)) throw new Error('This operation requires a compatible MEK Codex plugin on the same DSH profile.')
       exec.signal.throwIfAborted()
       return JSON.stringify(await run(service, args, exec))
-    } }), { when: ({ agent }) => available(bridge) && isPrivateMain(agent.id) })
+    } }), { when: ({ agent }) => available(current()) && isPrivateMain(agent.id) })
+  }
+
+  const engine = { agent_id: text('Agent id from list_mek_agents.') }
+  const session = { ...engine, thread_id: text('Exact threadId returned by the selected Agent.') }
+  const ref = args => ({ agentId: args.agent_id, threadId: args.thread_id })
+  register('list_mek_agents', ['catalog'], 'List MEK coding agents and detected capabilities. Do not substitute a different engine.', {},
+    service => service.catalog())
+  register('list_agent_chats', ['list'], 'Find chats for the selected agent.', { ...engine, search: text('Title', false), cursor: text('Next cursor', false) },
+    (service, args) => service.list({ agentId: args.agent_id, searchTerm: args.search, cursor: args.cursor }))
+  register('create_agent_chat', ['create'], 'Create a coding session in the absolute working directory the user selected.', { ...engine, cwd: text('Absolute path.') },
+    (service, args) => service.create({ agentId: args.agent_id, cwd: args.cwd }))
+  register('send_agent_work', ['send'], 'Assign work to one agent. Retain request and turn IDs. Never resend an uncertain request. Use follow_agent_chat for proactive updates.', {
+    ...session, instructions: text('Assignment and constraints.'),
+  }, (service, args, exec) => service.send({ ...ref(args), ...instruction(args, exec) }))
+  register('read_agent_work', ['status', 'readTurn', 'history'], 'Inspect status or request receipt, exact turn result, or recent history. Verify completion before reporting.', {
+    ...session, request_id: text('Request id', false), turn_id: text('Turn id', false), history: { type: 'boolean', description: 'Return recent turns.' },
+  }, (service, args) => args.turn_id ? service.readTurn({ ...ref(args), turnId: args.turn_id })
+    : args.history ? service.history(ref(args)) : service.status({ ...ref(args), requestId: args.request_id }))
+  register('stop_agent_work', ['interrupt'], 'Request interruption of this exact running turn only.', { ...session, turn_id: turn.turn_id },
+    (service, args) => service.interrupt({ ...ref(args), turnId: args.turn_id }))
+  for (const [name, method] of [['follow_agent_chat', 'takeOver'], ['release_agent_chat', 'release']]) {
+    register(name, ['follow'], method === 'release' ? 'Stop reporting progress, without interrupting the agent.' : 'Follow agent progress, approvals and results in this private chat.', session,
+      (_service, args, exec) => {
+        if (engineOf(args.thread_id) !== args.agent_id) throw new Error('Wrong agent for this chat.')
+        return followers[method]({ threadId: args.thread_id, botId: rt.chatOwners.get(exec.agent.id), signal: exec.signal })
+      })
   }
 
   register('list_codex_chats', ['list'], 'Find existing MEK Codex conversations. Select the conversation the user indicated and use its exact threadId for follow-up work.', {
