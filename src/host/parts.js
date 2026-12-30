@@ -25,6 +25,7 @@ import { CHECKPOINT_PROMPT, STEWARD_SYSTEM, checkpointCount, checkpointTail, che
 import { RESUME_DELAY_MS } from './resume.js'
 import { clip, createClock, escapeRegExp, estimateTokens, splitRef, textOf } from './text.js'
 import { checkShownView, normalizeView, readViewReply, viewCardText, viewReply, viewReplyText } from 'deep-view/core'
+import { readSessionHistory } from './session-history.js'
 
 // An ask_user card as the user saw it. The user's reply is often just an option label,
 // which means nothing without the card. Arguments the tool would refuse (no question,
@@ -1643,7 +1644,7 @@ export function install(rt) {
     // An archived earlier part may have no live agent left; its stored events
     // still page fine, so resolve failure only drops the live-session cap.
     const agent = await rt.resolveAgent(part.sessionId).catch(() => undefined)
-    const page = await ctx.sessionController.page({
+    const page = await readSessionHistory(ctx.sessionController, {
       address: { kind: 'session', sessionId: part.sessionId },
       ...(agent ? { throughSeq: Number(agent.session.seq) - 1 } : {}),
       ...(Number.isInteger(cursor?.beforeSeq) ? { beforeSeq: cursor.beforeSeq } : {}),
@@ -1656,7 +1657,7 @@ export function install(rt) {
       // hold its own turn/start would lose their turn; walk back for it.
       let before = events[0]?.seq
       while (Number.isInteger(before) && seedTurn === undefined) {
-        const back = await ctx.sessionController.page({
+        const back = await readSessionHistory(ctx.sessionController, {
           address: { kind: 'session', sessionId: part.sessionId },
           beforeSeq: before,
           maxMessages: EARLIER_PAGE,

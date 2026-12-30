@@ -760,13 +760,14 @@ test('an earlier part loads when its agent is gone', async () => {
 
 // #537: a turn that spans a page boundary keeps its number on the newer page
 // even when the part's agent is gone (no live projection to seed it).
-test('an agentless part keeps the turn that opened on an older page', async () => {
+test('an agentless part keeps the turn that opened on an older DSH events page', async () => {
   const events = [{ seq: 1, type: 'turn/start', time: 1, data: { turn: 6 } }]
   for (let seq = 2; seq <= 430; seq += 1) {
     events.push({ seq, type: 'user/message', time: seq, data: { content: [{ type: 'text', text: `m${seq}` }], source: { kind: 'user' } } })
   }
   const rt = earlierParts([])
-  rt.ctx.sessionController.page = async ({ beforeSeq, maxMessages }) => {
+  rt.ctx.sessionController.page = undefined
+  rt.ctx.sessionController.events = async ({ beforeSeq, maxMessages }) => {
     let list = events.filter(event => !Number.isInteger(beforeSeq) || event.seq < beforeSeq)
     const hasMore = list.length > maxMessages
     if (hasMore) list = list.slice(-maxMessages)

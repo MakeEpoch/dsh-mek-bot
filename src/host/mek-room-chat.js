@@ -9,6 +9,7 @@
 import { parseReplies } from '../shared/group-replies.js'
 import { visibleGroupReply, visibleGroupText } from '../shared/group-task-text.js'
 import { contentText, stripHeader } from '../shared/message-text.js'
+import { readSessionHistory } from './session-history.js'
 
 const SCAN_PAGES = 4
 
@@ -97,7 +98,7 @@ export async function roomChatPage(rt, roomId, cursor, signal) {
   // pane asked for before the cursor named its part.
   if (index < 0 || index >= chain.length) throw Object.assign(new Error('Invalid chat cursor'), { code: 'bot/invalid' })
   const sessionId = chain[index]
-  const page = await rt.ctx.sessionController.page({
+  const page = await readSessionHistory(rt.ctx.sessionController, {
     address: { kind: 'session', sessionId },
     maxMessages: 60,
     ...(beforeSeq === undefined ? {} : { beforeSeq }),

@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readSessionHistory } from './session-history.js'
 
 const LEDGER_VERSION = 3
 const PAGE_MESSAGES = 400
@@ -371,7 +372,7 @@ export function install(rt) {
     const events = []
     let beforeSeq
     for (let reached = false; !reached;) {
-      const page = await ctx.sessionController.page({
+      const page = await readSessionHistory(ctx.sessionController, {
         address,
         throughSeq: through,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),

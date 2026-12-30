@@ -11,6 +11,7 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ANCHOR_LINE_MAX, HISTORY_PAGE, HISTORY_PAGES_MAX, HISTORY_TIMEOUT_MS, OWN_CHAT_BRIEF, OWN_CHAT_LINE_MAX, OWN_CHAT_READ, OWN_CHAT_SEARCH } from './constants.js'
 import { excerpt } from './text.js'
+import { readSessionHistory } from './session-history.js'
 
 const INDEX_VERSION = 3
 const AROUND_LINES = 6
@@ -55,7 +56,7 @@ export function install(rt) {
     const throughSeq = Number(agent.session.seq) - 1
     let beforeSeq
     for (let pages = 0; throughSeq >= 0 && pages < maxPages; pages += 1) {
-      const page = await ctx.sessionController.page({
+      const page = await readSessionHistory(ctx.sessionController, {
         address: { kind: 'session', sessionId },
         throughSeq,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),
