@@ -192,6 +192,52 @@ test('active writer leaves the follow observing, and only the owning Main Bot ca
   assert.deepEqual(f.runtime.state.codexFollows, {})
 })
 
+test('an additional account follows and restores the full thread ID after reconnect', async t => {
+  const f = fixture(t)
+  const threadId = 'cx:f92a5308-998f-494c-9ce4-40f58ad2df64:target'
+  const args = { threadId, botId: 'main' }
+  const received = []
+  const service = {
+    async attach(payload) { received.push(payload.threadId); return { owned: true } },
+    async follow(payload, listener) { return f.service.follow(payload, listener) },
+  }
+  const disconnect = f.followers.connect(service)
+  assert.deepEqual(await f.followers.takeOver(args), { threadId, following: true, owned: true })
+  assert.deepEqual(received, [threadId])
+  f.subscribers.get(threadId)({ threadId: 'target', turnId: 'turn', state: 'running' })
+  await settle()
+  assert.equal(f.prompts.length, 0)
+  f.subscribers.get(threadId)({ threadId, turnId: 'turn', state: 'running' })
+  await settle()
+  assert.equal(payload(f.prompts[0]).threadId, threadId)
+
+  disconnect()
+  assert.equal(f.subscribers.size, 0)
+  t.after(f.followers.connect(service))
+  await settle()
+  f.subscribers.get(threadId)({ threadId, turnId: 'turn', state: 'completed' })
+  await settle()
+  assert.deepEqual(f.prompts.map(notice => payload(notice).state), ['running', 'completed'])
+  assert.equal(payload(f.prompts[1]).threadId, threadId)
+  await f.followers.release(args)
+  assert.equal(f.subscribers.size, 0)
+})
+
+test('an account subscription opened after disconnect is cleaned up', async t => {
+  const f = fixture(t)
+  const args = { threadId: 'cx:f92a5308-998f-494c-9ce4-40f58ad2df64:target', botId: 'main' }
+  let resolveFollow
+  const disconnect = f.followers.connect({ follow: () => new Promise(resolve => { resolveFollow = resolve }) })
+  const pending = f.followers.takeOver(args)
+  await settle()
+  disconnect()
+  let cleaned = false
+  resolveFollow(() => { cleaned = true })
+  await assert.rejects(pending, /connection changed/)
+  assert.equal(cleaned, true)
+  assert.deepEqual(f.runtime.state.codexFollows, {})
+})
+
 test('failed admission survives reconnect and retries with the same durable request identity', async t => {
   const first = fixture(t, { prompt: async () => { throw Object.assign(new Error('ambiguous delivery'), { code: 'delivery-timeout' }) } })
   await first.followers.takeOver({ threadId: 'target', botId: 'main' })

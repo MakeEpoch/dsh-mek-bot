@@ -4,7 +4,9 @@ const terminal = new Set(['completed', 'failed', 'interrupted'])
 const reportable = new Set(['running', 'waiting-approval', 'blocked', ...terminal])
 const blockerReasons = new Set(['waiting-input', 'system-error'])
 const validId = value => typeof value === 'string' && /^[\w.-]{1,160}$/.test(value)
-const validThread = id => validId(id) || /^mek:[a-z][a-z0-9-]{0,39}:[a-f0-9-]{36}$/.test(id)
+const validThread = id => typeof id === 'string' && (validId(id)
+  || /^mek:[a-z][a-z0-9-]{0,39}:[a-f0-9-]{36}$/.test(id)
+  || /^cx:[a-f0-9-]{36}:[\w.-]{1,160}$/.test(id))
 const digest = value => createHash('sha256').update(value).digest('hex')
 const MAX_PENDING = 12
 
@@ -195,13 +197,18 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
     await saveWatch(live.threadId, next)
   }
 
-  function subscribe(service, threadId, watch) {
+  async function subscribe(connection, threadId, watch) {
     const live = { threadId, watchId: watch.id, controller: new AbortController() }
     active.set(threadId, live)
     try {
-      live.unsubscribe = service.follow({ threadId }, update => {
+      const unsubscribe = await connection.service.follow({ threadId }, update => {
         void serialize(() => observe(live, update)).catch(warn).then(() => deliver(live))
       })
+      if (active.get(threadId) !== live) {
+        unsubscribe?.()
+        throw new Error('The MEK Codex connection changed. Try again.')
+      }
+      live.unsubscribe = unsubscribe
     } catch (error) {
       stop(live)
       throw error
@@ -220,7 +227,7 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
       if (!validThread(threadId) || !validId(watch?.id) || !privateSession(watch.botId)) {
         await saveWatch(threadId, undefined)
       } else if (!active.has(threadId)) {
-        try { subscribe(connection.service, threadId, watch) } catch (error) { warn(error) }
+        try { await subscribe(connection, threadId, watch) } catch (error) { warn(error) }
       }
     }
   }
@@ -288,7 +295,7 @@ export function createCodexFollowers(rt, { now = Date.now, progressInterval = 60
       }
       try {
         if (connection !== bridge) throw new Error('The MEK Codex connection changed. Try again.')
-        if (!active.has(threadId)) subscribe(service, threadId, watch)
+        if (!active.has(threadId)) await subscribe(connection, threadId, watch)
       } catch (error) {
         if (watch !== previous) await saveWatch(threadId, previous)
         throw error

@@ -80,6 +80,8 @@ The native entry provides `mekBotBridge` v1 using public Cordis service registra
 
 派工工具返回包含 `requestId` 与 `turnId` 的回执。Bot 可以按轮次查状态和结果。发送结果不明时保留状态，审批由使用者在 Codex 中处理。
 
+主 Bot 可以接管已登录的额外 Codex 账号中的会话。工具使用列表或网页提供的完整 `cx:<账号ID>:<会话ID>` 查状态、派工和跟进，进度通知也保留同一个 ID。额外账号功能需要同一 profile 内的 MEK Bot 和 MEK Codex 都包含此支持。
+
 在主 Bot 私聊使用 `take_over_codex_chat` 可接入并主动跟进指定会话，使用 `release_codex_chat` 可停止跟进。阶段进展在一分钟内合并为最新一条，重复运行状态保持安静。待审批、阻塞、恢复和终态在变化时通知同一个主 Bot 私聊，微信关联沿用现有的私聊投递。释放跟进会丢弃等待汇报的进展，当前 Codex 工作继续运行。
 
 ## WeChat target settings (0.2.9)
